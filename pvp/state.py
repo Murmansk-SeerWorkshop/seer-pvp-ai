@@ -78,7 +78,7 @@ class Unit:
         default_soul = row['souls'][-1]['id'] if row['souls'] else None
         self.soul = soul if soul is not None else default_soul
         if self.soul is None and self.trial_only:
-            self.soul_eid = None  # 波克尔没有魂印，不能借用其他精灵的编号。
+            self.soul_eid = None  # 无魂印的历史记录不能借用其他精灵的编号。
         elif type(self.soul) is not int or self.soul not in {s['id'] for s in row['souls']}:
             raise ValueError(f'{self.name} 没有该魂印。')
         elif self.trial_only:

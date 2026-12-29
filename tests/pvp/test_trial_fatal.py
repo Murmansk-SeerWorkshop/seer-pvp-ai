@@ -5,12 +5,13 @@ from pvp import Battle
 from pvp.state import Cast
 from pvp import trial_effects as effects
 from tests.pvp.test_trial_locks import duel
+from tests.pvp import NEUTRAL
 
 
 class FatalMarks(unittest.TestCase):
     def test_first_entry_scatter_uses_both_caps_and_no_refresh(self):
-        team = [12, 2724, 4915, 3697]
-        b = Battle([4169, 12], team, rules_version=11, experimental=True, seed=45)
+        team = [NEUTRAL, 2724, 4915, 3697]
+        b = Battle([4169, NEUTRAL], team, rules_version=11, experimental=True, seed=45)
 
         def stats():
             return [[p.memory[f'致命印记·{mid}'] for mid in p.skills] for p in b.teams[1]]
@@ -50,7 +51,7 @@ class FatalMarks(unittest.TestCase):
         self.assertFalse(any(v.memory[f'致命印记·{mid}'] for mid in v.skills))
 
     def test_bench_defeat_gives_rival_fracture_then_entry_resists_critical(self):
-        b = Battle([12, 4169], [2724], experimental=True, rules_version=11)
+        b = Battle([NEUTRAL, 4169], [2724], experimental=True, rules_version=11)
         u, v = b.front(0), b.front(1)
         b.damage(v, u, 5000, '真实')
         b.resolve_ko()

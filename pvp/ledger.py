@@ -19,7 +19,7 @@ defense、factor、stab、coefficient、roll、base、multiplier 依次为威力
 克制、本系、合并克制本系暴击的系数、随机整数、基础伤害、后续倍率。
 属性伤害的 formula 仅含 element 声明系别、base 声明点数、factor 克制倍数。
 
-net 单独从各成员前后血量计算。residual 等于净扣血减去逐条净扣血之和，
+net 单独从各成员前后血量计算。residual 等于净扣血减去逐条净扣血之和以及副位随主位退场的剩余体力 retired_hp，
 可发现未经过公共结算路径的直接置血。新加入成员
 没有起始观测，before/net_loss/residual 用空值。pp 对每招保留来源 skill、
 受影响招式 move、当时主位及变更前后值。rules 记录效果名 name、
@@ -49,6 +49,7 @@ class Ledger:
 
     def __init__(self, battle):
         self._before = _health(battle)
+        self._retired = {}
         self._events = []
         self._rules = []
         self._pp = []
@@ -96,6 +97,11 @@ class Ledger:
         event.update(target=_ref(_identity(dst, body.role)), before=before)
         self.end(event, body, loss=max(delta, 0), recovered=max(-delta, 0), **details)
 
+    def retire_reserve(self, unit):
+        """Observe the actual HP removed with the reserve. This is not a damage hit."""
+        body = unit.reserve
+        self._retired[_identity(unit, body.role)] = body.hp
+
     def blocked(self, battle, cast, reason):
         event = self.begin(battle, cast.user, cast.target, '攻击', cast.raw,
                            cast=cast, reason=reason)
@@ -112,7 +118,11 @@ class Ledger:
         for key in sorted(self._before.keys() | after.keys()):
             start, stop = self._before.get(key), after.get(key, 0)
             delta = start-stop if start is not None else None
-            net.append(dict(**_ref(key), before=start, after=stop, net_loss=delta,
-                            residual=delta-recorded[key] if delta is not None else None))
+            retired = self._retired.get(key, 0)
+            row = dict(**_ref(key), before=start, after=stop, net_loss=delta,
+                       residual=delta-recorded[key]-retired if delta is not None else None)
+            if retired:
+                row['retired_hp'] = retired
+            net.append(row)
         return dict(events=deepcopy(self._events), net=net, rules=deepcopy(self._rules),
                     pp=deepcopy(self._pp))

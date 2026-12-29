@@ -10,6 +10,7 @@ from tests.pvp.test_trial_classic import paired
 
 from pvp import attack_rules, move_rules
 from pvp.state import Cast
+from tests.pvp import NEUTRAL
 
 
 class HistoryTests(unittest.TestCase):
@@ -60,7 +61,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(shock.call_args.args[2:4], (1020, '神灵'))
 
     def test_immunity_is_specific_to_entry_and_removed_condition(self):
-        b = Battle([4000, 12, 2724], [12], experimental=True)
+        b = Battle([4000, NEUTRAL, 2724], [NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         self.assertFalse(b.inflict(v, u, '烧伤'))
         u.status['烧伤'] = u.turn + 2
@@ -83,7 +84,7 @@ class HistoryTests(unittest.TestCase):
         self.assertIn('神游', v.status)
 
     def test_hero_transfer_to_members_only_on_exit(self):
-        team = [4800, dict(uid=3311, resist={'烧伤': 40, '麻痹': 40, '固定': 50}), 12]
+        team = [4800, dict(uid=3311, resist={'烧伤': 40, '麻痹': 40, '固定': 50}), NEUTRAL]
         b = Battle(team, [2724], experimental=True)
         u, v = b.front(0), b.front(1)
         a, other = b.teams[0][1:]

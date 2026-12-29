@@ -1,6 +1,6 @@
 # AstraSeer C++ 离线对战引擎
 
-输入两支阵容和双方已经选好的动作，裁判返回体力、PP、出战位置、合法动作与胜负。命令行程序 `astra_sbs` 支持 242 只精灵的固定配招和六对六对局。它不连接游戏，不替玩家选招。日常使用 Python 文字模拟器或对局助手无需编译这个目录。
+输入两支阵容和双方已经选好的动作，裁判返回体力、PP、出战位置、合法动作与胜负。命令行程序 `astra_sbs` 支持 241 只精灵的固定配招和六对六对局。它不连接游戏，不替玩家选招。日常使用 Python 文字模拟器或对局助手无需编译这个目录。
 
 ## 从哪里读代码
 
@@ -13,13 +13,15 @@
 | 检查双方动作、返回可复现状态 | [会话](session.hpp)、[阵容](roster.hpp)、[JSONL 入口](referee.cpp) |
 | 追查具体判定 | [机制用例](tests/mechanics.cpp)、[换人菜单](tests/menu.cpp)、[动作协议](tests/protocol.py) |
 
-这里公开了 AstraSeer 对引擎的全部 33 个新增或改写文件、离线接口、构建脚本和相应测试。[准备脚本](prepare.py) 从固定上游读取 1,287 个战斗依赖文件及配套 SQLite，核对内容后替换 27 个文件并新加 6 个。构建目录里的 `code/` 是完整的可读 C++ 源码树。开发时修改仓库内 [engine/](engine/)，重新构建即可。数据库、外部发行包和编译结果都不入库。
+[engine/](engine/) 含 1,106 个 C++ 源文件和 185 个头文件。开发时直接修改这里的文件，构建目录中的 `code/` 会由[准备脚本](prepare.py)更新。无需单独下载上游引擎。
+
+[来源清单](upstream.sha256)记录选入的 1,285 个上游文件在本项目修改前的 SHA-256，按 LF 换行计算。另有 6 个本项目新增的引擎文件。联机房间的序列化声明和仅供批量自博弈使用的药品库存辅助头不参与离线对战。展示注册表使用自带的 JSON 库，链接时不依赖服务器。来源和改动范围见 [NOTICE](NOTICE.txt)。
 
 ## 第一次构建
 
 需要 Python 3.10 以上、CMake 3.21 以上、Ninja、C++20 编译器和 SQLite 3 开发库。Windows 已用 64 位 LLVM-MinGW 的 Clang 和 Python 3.12 验证。其他系统还需 OpenSSL 的 Crypto 开发库，当前未做跨平台验收。
 
-1. 下载 [DeepSee-R 17235 发行包](https://github.com/twangrbag/DeepSeer/releases/tag/training-17235) 中的 `DeepSee-R-Training-17235.tar.gz`，放在仓库外。不需要解压或运行其中程序。构建只读取战斗源文件和数据库，跳过权重及其他内容。
+1. 克隆后即可编译引擎，检查来源并运行展示测试。若要直接运行对局，请按下文[接入数据](#接入对战数据)的说明选择一种数据库输入，配置时一并传入。
 2. 在仓库根目录配置并编译。下例假定 Windows 的 SQLite 开发包有 `include`、`lib` 和 `bin` 子目录，路径按本机调整。编译器和 Ninja 应能从 PATH 启动。内存不足可将并行数改为 2。
 3. 本机 CMake 3.31.6 从中文工作目录启动时可能直接退出。示例先切到临时目录，完成后自动返回。若临时目录或构建目录也含中文，请将这两个路径换成有写权限的英文目录，仓库名和源码路径可以保留。
 4. 运行测试。程序与三个插件、随机数库、数据库及图鉴共用一个构建目录。移动目录后请重新构建。
@@ -27,14 +29,13 @@
 ```powershell
 $source = (Resolve-Path -LiteralPath "cpp/sbs").ProviderPath
 $build = "$env:LOCALAPPDATA/AstraSeer/sbs-public"
-$pkg = "$HOME/Downloads/DeepSee-R-Training-17235.tar.gz"
 $sqlite = "C:/deps/sqlite"
 $env:PATH = "$sqlite/bin;$env:PATH"
 $env:CXX = "clang++"
 Push-Location -LiteralPath $env:TEMP
 try {
     cmake -S $source -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-      "-DCMAKE_CXX_FLAGS_RELEASE=-O2" "-DSBS_ARCHIVE=$pkg" `
+      "-DCMAKE_CXX_FLAGS_RELEASE=-O2" `
       "-DSQLite3_INCLUDE_DIR=$sqlite/include" "-DSQLite3_LIBRARY=$sqlite/lib/sqlite3.lib"
     if ($LASTEXITCODE) { throw "CMake 配置失败" }
     cmake --build $build --parallel 4
@@ -46,13 +47,17 @@ try {
 }
 ```
 
-若已有[配套上游源码](https://github.com/twangrbag/DeepSeer/tree/506749fd23a7d5f425b01c82121bbfb3a06aa192/training/engine)和数据库，也可以在新的构建目录将 `-DSBS_ARCHIVE` 换成 `-DSBS_ENGINE=<上游 engine 目录>` 与 `-DSBS_DATABASE=<seer_unity.sqlite 路径>`。只使用一种输入。上游 Git 源码不含这份数据库。已有本地依赖时可全程离线构建。
+### 接入对战数据
+
+如已有配套的 `seer_unity.sqlite`，在上述 `cmake -S` 配置命令中增加 `"-DSBS_DATABASE=C:/data/seer_unity.sqlite"` 并重新构建。若使用 [DeepSee-R 17235 发行包](https://github.com/twangrbag/DeepSeer/releases/tag/training-17235)，可改用 `"-DSBS_ARCHIVE=$HOME/Downloads/DeepSee-R-Training-17235.tar.gz"`。两种输入任选一种，切换时请使用新构建目录或清除另一项 CMake 缓存。准备脚本先校验压缩包，只从中提取配套数据库。无论采用哪种方式，均编译仓库中的源码。
+
+旧命令中的 `-DSBS_ENGINE=<原始 engine 目录>` 仍可与 `-DSBS_DATABASE` 搭配，额外比对[固定上游版本](https://github.com/twangrbag/DeepSeer/tree/506749fd23a7d5f425b01c82121bbfb3a06aa192/training/engine)的源文件。上游 Git 源码不含配套数据库。已有本地数据时可全程离线运行。
 
 | 输入 | SHA-256 |
 | --- | --- |
 | 17235 压缩包 | `ad1e7856a246ca7b5dd41ba71866a5929855d7b00257ca0d888b19823f205cfb` |
 | [配套 SQLite](https://github.com/twangrbag/DeepSeer/blob/506749fd23a7d5f425b01c82121bbfb3a06aa192/training/ASSET_AUDIT.md) | `cc3d2cf48661290d38ca42eab1b36bbd53db10141f757cb29612c6560e2ff9b5` |
-| 规则 13 的默认阵容目录 | `fda9e6088c9bee407f2030c9818eff18b2a23197bfc032fe526ea3f1854f0964` |
+| Python 规则 13、14 共用的默认阵容目录 | `e843ab70ce556ebe3ff1b1f467c7a3d2a866944e90823adcca54c86869409b67` |
 
 ## 运行一回合
 
@@ -73,21 +78,34 @@ try {
 | `info`、`catalog` | 只传 `op`。前者返回协议版本，后者列出可用 ID 与未通过装配的原因 |
 | `reset` | 两边各六个不同 ID，第一格首发。登场效果可能在第一个菜单前改变出战位置，例如混元天尊的驱逐。种子取 0 到 4294967295 的整数，回合上限为 1 到 50 |
 | `reset.equipment` | 可省略。按左右顺序给出两组 [SeerAPI 套装和称号编号](../../pvp/README.md#整队套装与称号)。例如 `[{"suit":447,"title":494},{}]` 仅左队开启。每次 reset 独立配置。 |
+| `reset.inventory` | 可省略。按左右顺序给出两个对象，键为药剂 ID，值为非负整数，缺省数量为 0。启用后每次返回双方四种药剂的剩余数量。下次 `reset` 省略此项即关闭用药并省略返回字段 `inventory` |
 | `step` | `actions` 有两项，顺序固定为左、右。每项必须出现在该方的 `legal` 列表。无需操作的一方传 `null` |
 | `skill`、`switch`、`wait` | 槽位从 0 开始。技能用槽号，换人用队伍位置。允许空过时用 `{"type":"wait","slot":0}` |
+| `item` | 使用一份药剂，消耗本回合行动。槽位固定，耗尽后其他药剂的槽位不变。补位和强制空过时不可用 |
 | `switch_first` | 仅双换且已知提交顺序时可选，0 为左方、1 为右方。双方都完成换人后再处理登场效果 |
 | `phase` | `turn` 正常行动，`replace` 阵亡补位，`done` 对局结束。补位时仍按菜单提交请求 |
 | `active`、`hp`、`max_hp`、`pp` | 出战位置、双方全队当前体力和上限、各自当前精灵的 PP。是否能出招以 `legal` 为准 |
 | `alive`、`winner` | 结算存活数。胜者为 0 或 1。未结束、存活相等或人为提前截断时为 `null`。正式回合上限设为 50 |
 | `ok: false` | 输入校验失败时本次不推进。若内部结算出错，会丢弃该局，需重新 `reset` |
 
-输出供离线裁判复核，包含双方完整体力与动作菜单。固定面板未装配实战刻印和额外抗性，无法直接代替实机读数。默认 242 只均属本接口的试验范围。Python 的标准 24 只模式仍单独保留。
+例如在上例的 `reset` 中加入 `"inventory":[{"300749":1},{"300701":2}]`，双方首回合用药可提交 `{"op":"step","actions":[{"type":"item","slot":1},{"type":"item","slot":0}]}`。下表与 [SeerAPI 药剂清单](../../pvp/items.py) 一致，上限指可携带数量。实战库存需另行确认，实际回血还受禁疗和药剂反噬等效果影响。
+
+| 槽位 | 药剂 ID | 名称 | 上限 | 基础效果 |
+| --- | --- | --- | --- | --- |
+| 0 | 300701 | 全能恢复药剂 | 99 | 体力 +150，各技能 PP +3 |
+| 1 | 300749 | 修的神奇药水 | 5 | 解除异常状态，体力 +170 |
+| 2 | 300750 | 龙的振奋药水 | 5 | 解除能力下降，各技能 PP +5 |
+| 3 | 300751 | 雷诺的急救包 | 5 | 体力 +330 |
+
+输出供离线裁判复核，包含双方完整体力与动作菜单。固定面板未装配实战刻印和额外抗性，无法直接代替实机读数。默认 241 只均属本接口的试验范围。Python 的标准 24 只模式仍单独保留。
 
 ## 如何核对机制
 
-默认 CTest 验证来源过滤、换人菜单、128 个结算场景、JSONL 错误恢复及 484 次双侧首发下的 2,412 个合法首回合技能。回归只反映固定版本的行为。可结合[机制实测资料](../../docs/MECHANICS_REFERENCES.md)对照判定依据。发现与客户端不一致的地方，请附双方配置、技能 ID、实际先后手、前后体力、护罩和录像时间点。
+幻影蝶（2724）的[魂印 128](https://api.seerapi.com/v1/soulmark/128)使用效果号 349。首次登场前两回合免疫异常，受到致命伤害时保留 1 点体力，主动自爆仍会退场。补位从可行动的首回合计时，换下再上不重置。处于后排时不会触发同号词条的支援回血。该洛西斯双魔盾触发疲惫时，未注明的持续时间仍待实战核实。
 
-可选的全技能核对需要本地 [SeerAPI 数据快照](https://github.com/SeerAPI/api-data/tree/4c7b35c49228fe433658b2287ccb80e8ae56ad65)。在上面的配置命令中追加 `-DSEERAPI=<快照根目录>` 后重新构建，运行 `ctest --test-dir $build -R learnset -V`。默认图鉴取自本仓库，额外快照仅供此项测试。6,074 个技能和魂印组合中，3 个在该条件下无法施放，另有 2 个零命中组合。部分跨代组合仅用于触发检查。能执行不代表所有效果符合正式服。
+未接入数据库时，CTest 仅运行来源与展示测试，对战测试标记为禁用。接入后还会验证换人菜单、132 个结算场景、JSONL 错误恢复及 482 次双侧首发下的 2,404 个合法首回合技能。回归只反映固定版本的行为。可结合[机制实测资料](../../docs/MECHANICS_REFERENCES.md)对照判定依据。发现与客户端不一致的地方，请附双方配置、技能 ID、实际先后手、前后体力、护罩和录像时间点。
+
+可选的全技能核对需要本地 [SeerAPI 数据快照](https://github.com/SeerAPI/api-data/tree/4c7b35c49228fe433658b2287ccb80e8ae56ad65)。在已接入数据库的配置命令中追加 `-DSEERAPI=<快照根目录>` 后重新构建，运行 `ctest --test-dir $build -R learnset -V`。默认图鉴取自本仓库，额外快照仅供此项测试。6,061 个技能和魂印组合中，3 个在该条件下无法施放，另有 2 个零命中组合。部分跨代组合仅用于触发检查。能执行不代表所有效果符合正式服。
 
 目前优先核对超维·瑞泽低体力目标的反向扣血、龙琰变系与附伤顺序、缔笙施放当次的附伤。请把实测和模拟结果分开记录。
 

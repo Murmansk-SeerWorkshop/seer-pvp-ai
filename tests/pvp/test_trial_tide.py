@@ -4,16 +4,17 @@ import unittest
 from pvp import Battle, trial_effects as effects
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
+from tests.pvp import NEUTRAL
 
 
 class TideAndGuard(unittest.TestCase):
     def test_speed_investment_and_low_hp_guard_are_not_flat_immunity(self):
         p = dict(uid=3697, effort={'spe': 252}, extra={'spe': 53})
-        old = Battle([p], [12], experimental=True, rules_version=10)
-        b = Battle([p, 12], [dict(uid=12, panel={'hp': 1000})], experimental=True, rules_version=11)
+        old = Battle([p], [NEUTRAL], experimental=True, rules_version=10)
+        b = Battle([p, NEUTRAL], [dict(uid=NEUTRAL, panel={'hp': 1000})], experimental=True, rules_version=11)
         u, v = b.front(0), b.front(1)
         self.assertEqual(u.maxhp - old.front(0).maxhp, 116)
-        self.assertEqual(Battle([dict(p, panel={'hp': 950})], [12], experimental=True).front(0).maxhp, 950)
+        self.assertEqual(Battle([dict(p, panel={'hp': 950})], [NEUTRAL], experimental=True).front(0).maxhp, 950)
         b.start()
         self.assertEqual(v.down, 6)
         for kind, expected in (('攻击', 50), ('固定', 50), ('百分比', 100)):
@@ -24,7 +25,7 @@ class TideAndGuard(unittest.TestCase):
         self.assertEqual(b.priority(0, mid), before + 1)
 
     def test_ten_rounds_count_each_foe_even_with_bench_source(self):
-        b = Battle([12, 4386], [12, 2724], experimental=True, rules_version=11)
+        b = Battle([NEUTRAL, 4386], [NEUTRAL, 2724], experimental=True, rules_version=11)
         a, z = b.teams[1]
         for i in range(10):
             b.step(20017, 'switch:1' if i == 7 else 17226 if i >= 8 else 20017)

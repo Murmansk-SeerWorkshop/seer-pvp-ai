@@ -2,3 +2,8 @@
 *.csv -text
 *.xlsx binary
 *.mp4 binary
+
+# Generated review reports. The board and replay templates remain hand-written HTML.
+data/roster/ranked120/双榜资料核对.html linguist-generated=true
+replays/逐回合核对.html linguist-generated=true
+replays/demo/校对.html linguist-generated=true

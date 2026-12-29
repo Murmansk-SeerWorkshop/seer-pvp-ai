@@ -1,4 +1,4 @@
-"""Coverage and isolation of the 242-pet catalogue and its original 120-pet comparison set."""
+"""Coverage and isolation of the 241-pet catalogue and its original 120-pet comparison set."""
 import json
 import unittest
 from unittest.mock import patch
@@ -570,7 +570,7 @@ class TrialPool(unittest.TestCase):
         with self.assertRaises(ValueError):
             Unit(4586, 0, 0)
         self.assertEqual(len(data()), 24)
-        self.assertEqual(len(data(experimental=True)), 242)
+        self.assertEqual(len(data(experimental=True)), 241)
         self.assertEqual(set(data()), set(DEFAULT))
         self.assertNotIn(4586, DEFAULT)
 

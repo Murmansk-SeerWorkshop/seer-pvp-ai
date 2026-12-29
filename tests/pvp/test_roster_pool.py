@@ -24,23 +24,23 @@ class ReserveRoster(unittest.TestCase):
         pools = self.pools
         standard = set(catalog.data())
         trial = set(catalog.data(experimental=True))
-        self.assertEqual((len(standard), len(trial)), (24, 242))
-        self.assertEqual(len(self.members), 242)
+        self.assertEqual((len(standard), len(trial)), (24, 241))
+        self.assertEqual(len(self.members), 241)
         self.assertEqual(len(self.report['members']), len(self.members))
         self.assertEqual(pools['reserve'], trial)
         self.assertEqual(pools['pending'], set())
-        self.assertEqual(len(pools['expanded']), 122)
+        self.assertEqual(len(pools['expanded']), 121)
         self.assertEqual(pools['expanded'], {u for u, r in self.members.items()
                                              if r['source'].split('、')[0] in ('DeepSee-R', '圣皇榜补充', '12月补充名单')})
         self.assertEqual(Counter(r['source'].split('、')[0] for r in self.members.values()),
-                         {'双榜及DeepSee-R': 113, '双榜': 7, 'DeepSee-R': 44, '圣皇榜补充': 1, '12月补充名单': 77})
+                         {'双榜及DeepSee-R': 113, '双榜': 7, 'DeepSee-R': 43, '圣皇榜补充': 1, '12月补充名单': 77})
         self.assertEqual({i for i, r in self.members.items() if r['mode'] == '标准'}, standard)
         self.assertEqual({i for i, r in self.members.items() if r['mode'] == '试验'}, trial - standard - pools['expanded'])
         self.assertEqual({i for i, r in self.members.items() if r['mode'] == '扩展试验'}, pools['expanded'])
 
-    def test_december_union_preserves_every_old_id_and_separates_forms(self):
+    def test_december_union_preserves_active_ids_and_separates_forms(self):
         old, listed, added = (self.pools[k] for k in ('legacy165', 'december', 'added'))
-        self.assertEqual((len(old), len(listed), len(added)), (165, 222, 77))
+        self.assertEqual((len(old), len(listed), len(added)), (164, 222, 77))
         self.assertEqual(old | listed, self.pools['reserve'])
         self.assertEqual(listed - old, added)
         self.assertEqual(len(old & listed), 145)
@@ -52,7 +52,7 @@ class ReserveRoster(unittest.TestCase):
             self.assertEqual(self.members[uid]['name'], name)
         self.assertFalse({3041, 4502, 3437, 4800} & listed)
         self.assertTrue({4502, 3437, 4800} <= old)
-        self.assertEqual(len(self.pools['reserve']), 242)
+        self.assertEqual(len(self.pools['reserve']), 241)
 
     def test_two_forms_keep_their_own_id_and_status(self):
         pet = self.members[3665]
@@ -71,16 +71,16 @@ class ReserveRoster(unittest.TestCase):
         self.assertEqual(p['banned'], {4186, 4800, 4000})
         self.assertEqual(p['season'], p['reserve'] - p['banned'])
         self.assertEqual(p['playable'], p['season'] & catalog.data(experimental=True).keys())
-        self.assertEqual(len(p['playable']), 239)
+        self.assertEqual(len(p['playable']), 238)
         self.assertEqual(Counter(r['cap'] for r in self.members.values()),
-                         {0: 3, 2: 12, 3: 25, None: 202})
+                         {0: 3, 2: 12, 3: 25, None: 201})
         self.assertIn(4496, p['season'] & p['expanded'])
         self.assertEqual(self.members[4496]['cap'], 3)
 
     def test_priority_covers_the_public_monthly_top_100(self):
         p = self.pools
         groups = [p[k] for k in ('verify', 'onboard', 'later', 'banned')]
-        self.assertEqual(list(map(len, groups)), [87, 13, 139, 3])
+        self.assertEqual(list(map(len, groups)), [87, 13, 138, 3])
         self.assertEqual(set().union(*groups), p['reserve'])
         self.assertTrue(p['verify'] <= p['playable'])
         self.assertTrue(p['onboard'] <= p['expanded'])
@@ -90,8 +90,7 @@ class ReserveRoster(unittest.TestCase):
             self.assertLessEqual({r['id'] for r in group['members']}, p['reserve'])
         month, = (g for g in king if g['seasonMode'] == 1)
         self.assertEqual(p['verify'] | p['onboard'], set(month['appearance_top100_ids']))
-        self.assertIsNone(self.members[12]['appearance_rank'])
-        self.assertIn(12, p['later'])
+        self.assertTrue(all(12 not in ids for ids in p.values()))
         self.assertIn(4496, p['later'])  # Banned frequently, outside the appearance top 100.
 
     def test_bad_source_rows_cannot_silently_overwrite_a_pet(self):
@@ -109,7 +108,7 @@ class ReserveRoster(unittest.TestCase):
         run = subprocess.run([sys.executable, '-B', '-S', '-X', 'utf8', '-m', 'tools.roster_pool'],
                              cwd=root, capture_output=True, encoding='utf8', check=True)
         self.assertIn(self.report['season'], run.stdout)
-        self.assertIn('扩展试验 122 只', run.stdout)
+        self.assertIn('扩展试验 121 只', run.stdout)
         self.assertIn('尚不可选 0 只', run.stdout)
 
     def test_json_output_is_scoped_and_ranked(self):

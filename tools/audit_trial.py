@@ -154,7 +154,7 @@ def report(*, ranked_only=False):
                 fifths.add(m.id)
     title = '双榜 120' if ranked_only else f'{len(pool)} 只精灵'
     intro = ('名单采用项目内 2026-12-25 全段位竞技快照。' if ranked_only else
-             '名单包含双榜和扩展精灵。波克尔没有魂印，波克尔和幻影蝶都没有独立第五。')
+             '名单包含双榜和扩展精灵。幻影蝶没有独立第五技能。')
     lines = [
         f'# {title} 试验版覆盖清单', '',
         intro + f'标准池仍为原 24 只，其余 {len(trial)} 只仅用于试验。各范围按技能编号去重，默认配招包含第五技能。'

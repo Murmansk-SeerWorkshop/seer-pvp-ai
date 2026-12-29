@@ -5,11 +5,12 @@ from pvp import Battle, registry, trial_souls, trial_passives as trial
 
 
 from pvp.state import Cast
+from tests.pvp import NEUTRAL
 
 
 def old(uid, sid, **data):
     b = Battle(
-        [dict(uid=uid, soul=sid, **data)], [dict(uid=12, panel={'hp': 3000})], experimental=True, seed=58
+        [dict(uid=uid, soul=sid, **data)], [dict(uid=NEUTRAL, panel={'hp': 3000})], experimental=True, seed=58
     )
     u, v = b.front(0), b.front(1)
     m = next((k for k in u.skills.values() if k.attack), next(iter(u.skills.values())))
@@ -54,8 +55,8 @@ class AlternateMarks(unittest.TestCase):
     def test_both_bedivere_marks_use_voluntary_arrival_only(self):
         for sid, cap, price in ((1408, 600, 5), (1580, 400, 20)):
             b = Battle(
-                [12, dict(uid=4184, soul=sid, panel={'hp': 1000})],
-                [dict(uid=12, panel={'hp': 3000})],
+                [NEUTRAL, dict(uid=4184, soul=sid, panel={'hp': 1000})],
+                [dict(uid=NEUTRAL, panel={'hp': 3000})],
                 experimental=True,
             )
             v = b.front(1)

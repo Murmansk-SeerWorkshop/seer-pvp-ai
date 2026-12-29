@@ -6,6 +6,7 @@ from unittest.mock import patch
 from pvp import Battle, registry, trial_actions, trial_effects
 from pvp.state import Cast
 from tests.pvp.test_december_effects import fixture, supported
+from tests.pvp import NEUTRAL
 
 
 class BattleClauses(unittest.TestCase):
@@ -32,7 +33,7 @@ class BattleClauses(unittest.TestCase):
 
     def test_1725_uses_previous_actual_attack_loss_and_expires(self):
         for first, loss in [(True, 81), (False, 121)]:
-            b, c = fixture(4554, 36857, first=first, target=dict(uid=12, panel={'hp': 900}))
+            b, c = fixture(4554, 36857, first=first, target=dict(uid=NEUTRAL, panel={'hp': 900}))
             v = c.target
             v.temp['造成攻击伤害'] = 81
             v.temp['造成伤害'] = 210
@@ -46,7 +47,7 @@ class BattleClauses(unittest.TestCase):
             self.assertFalse(v.temp['上回合攻击伤害'])
 
     def test_933_team_charges_transfer_and_do_not_double_spend(self):
-        b = Battle([4732, 12], [dict(uid=2724, panel={'hp': 2500})], experimental=True, rules_version=11)
+        b = Battle([4732, NEUTRAL], [dict(uid=2724, panel={'hp': 2500})], experimental=True, rules_version=11)
         u, v = b.front(0), b.front(1)
         c = Cast(u, v, u.skills[37812], True)
         trial_effects.verdict(b, c, True)
@@ -87,7 +88,7 @@ class BattleClauses(unittest.TestCase):
         self.assertEqual((u.hp, v.hp), (230, 130))
 
     def test_1308_actual_ko_required_and_next_entry_consumes_once(self):
-        b = Battle([3550, 12], [12, 2724], experimental=True, rules_version=11)
+        b = Battle([3550, NEUTRAL], [NEUTRAL, 2724], experimental=True, rules_version=11)
         u, v = b.front(0), b.front(1)
         c = Cast(u, v, u.skills[31582], True)
         field = '帝君下次登场不削弱'
@@ -118,13 +119,13 @@ class BattleClauses(unittest.TestCase):
 
     def test_2237_when_28886_has_become_a_real_attack_only(self):
         for ver, expected in [(10, 160), (11, 360)]:
-            b = Battle([4706], [12, 2724, 2987], experimental=True, rules_version=ver)
+            b = Battle([4706], [NEUTRAL, 2724, 2987], experimental=True, rules_version=ver)
             u, v = b.front(0), b.front(1)
             self.assertTrue(u.skills[28886].attack)
             c = Cast(u, v, u.skills[28886], True, power=160)
             trial_effects.prepare(b, c)
             self.assertEqual(c.power, expected)
-        b = Battle([4706, 12], [12, 2724, 2987], experimental=True)
+        b = Battle([4706, NEUTRAL], [NEUTRAL, 2724, 2987], experimental=True)
         u, v = b.front(0), b.front(1)
         self.assertFalse(u.skills[28886].attack)
         self.assertFalse(b.execute(u, 28886, True).damage)

@@ -6,6 +6,7 @@ from pvp import trial_effects
 from pvp.catalog import loadout
 from tests.pvp.test_trial_classic import paired
 from tests.pvp.test_trial_spans import advance
+from tests.pvp import NEUTRAL
 
 
 class InscriptionTests(unittest.TestCase):
@@ -43,7 +44,7 @@ class InscriptionTests(unittest.TestCase):
         self.assertEqual((u.hp, u.shield), (u.maxhp - 177, 49))
 
     def test_eye_rearms_on_skill_loss_only_and_preserves_red_ledger(self):
-        b, c = paired(12, loadout(12, experimental=True)[0].id)
+        b, c = paired(NEUTRAL, loadout(NEUTRAL, experimental=True)[0].id)
         u, v = c.user, c.target
         b.party[0]['混沌魔眼'] = 1
         b.inflict(u, v, '诅咒')

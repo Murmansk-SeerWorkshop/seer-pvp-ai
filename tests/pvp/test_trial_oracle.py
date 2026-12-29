@@ -5,12 +5,13 @@ import unittest
 from pvp import Battle
 from pvp.state import CONTROL
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 def oracle_game(*, lead=False, version=11, fifth=38526, seed=19):
     owner = dict(uid=3683, moves=[32393, 26302, 26301, 32395, fifth])
-    team = [owner, 12] if lead else [12, owner]
-    return Battle(team, [12, 2724], experimental=True, rules_version=version, seed=seed)
+    team = [owner, NEUTRAL] if lead else [NEUTRAL, owner]
+    return Battle(team, [NEUTRAL, 2724], experimental=True, rules_version=version, seed=seed)
 
 
 class FallenOracle(unittest.TestCase):

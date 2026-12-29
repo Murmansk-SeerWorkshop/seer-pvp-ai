@@ -6,11 +6,12 @@ from pvp import registry, Battle
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 class Orders(unittest.TestCase):
     def test_seerapi_shapes_and_initial_backline(self):
-        b = Battle([12, 4604], [12], experimental=True, rules_version=11)
+        b = Battle([NEUTRAL, 4604], [NEUTRAL], experimental=True, rules_version=11)
         self.assertEqual(b.teams[0][1].memory['未来指令'], 3)
         for sid, eid in zip((37110, 28598, 28599, 37113, 37114), range(2111, 2116)):
             self.assertTrue(supported(sid, eid))

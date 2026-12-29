@@ -63,6 +63,22 @@ def _expanded_rows():
 
 
 @lru_cache(None)
+def _archived_bird():
+    """Rebuild the old four-slot profile from shared move data outside the active roster."""
+    ids = (10001, 20002, 10008, 10009, 20015, 10057, 10036, 20016, 10037, 10038, 10033, 20017, 10039)
+    names, _ = terms._names()
+    moves = [dict(id=s, index=i, name=names[s], role=None, fifth=False, advanced=False, special=False)
+             for i, s in enumerate(ids)]
+    row = dict(id=int(catalog._ArchivedId.BIRD), name='波克尔', element='飞行', souls=[], skills=moves,
+               stats=dict(zip(catalog.NAMES.values(), (120, 70, 50, 55, 100, 85))),
+               bonus=dict.fromkeys(catalog.NAMES.values(), 0),
+               trial_presets=((10008, 20017, 20016, 10039),) * 2)
+    panels = {**terms.combat()['skills'], **{k: v[1:] for k, v in terms.trial_table()['skills'].items()}}
+    catalog.apply_panels(row, panels)
+    return row
+
+
+@lru_cache(None)
 def roster():
     table = terms.trial_table()
     refs = terms.references()

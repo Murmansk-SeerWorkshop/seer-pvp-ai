@@ -2,8 +2,8 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-from .engine import Battle, CURRENT_RULES, TRIAL_NOTICE
-from .catalog import data, NAMES
+from .engine import Battle, CURRENT_RULES, trial_notice
+from .catalog import data, NAMES, _ArchivedId
 from .trace import capture, verify
 from .terms import source_versions, status_name
 from . import equipment as gear
@@ -147,6 +147,38 @@ def check_setup(setup, *, experimental):
         _check_nested(value)
 
 
+def _compare_old_reserve_trace(saved, actual):
+    # Early rule 13 recorded the retiring reserve's HP entirely in residual.
+    # Reproduce that representation only on the comparison copy. All values,
+    # including the old residual, still have to match the recomputed result.
+    trace = saved.get('trace')
+    if not isinstance(trace, dict) or not isinstance(trace.get('net'), list):
+        return
+    for prior, row in zip(trace['net'], actual['trace']['net']):
+        if 'retired_hp' in row and isinstance(prior, dict) and 'retired_hp' not in prior:
+            row['residual'] += row.pop('retired_hp')
+
+
+def _restore_retired(team):
+    # Convert only the member ID, never matching unrelated values such as PP or seeds.
+    def restore(row):
+        if type(row) is int and row == _ArchivedId.BIRD:
+            return _ArchivedId.BIRD
+        if isinstance(row, dict) and type(row.get('uid')) is int and row['uid'] == _ArchivedId.BIRD:
+            return dict(row, uid=_ArchivedId.BIRD)
+        return row
+    return [restore(row) for row in team]
+
+
+def _restore_lineups(setup):
+    for side in ('left', 'right'):
+        if isinstance(setup.get(side), (tuple, list)):
+            setup[side] = _restore_retired(setup[side])
+    if isinstance(setup.get('standby'), (list, tuple)):
+        setup['standby'] = [_restore_retired(team) if isinstance(team, (list, tuple)) else team
+                            for team in setup['standby']]
+
+
 class Match:
     def __init__(self, left=LEFT, right=RIGHT, seed=1, host=0, limit=50,
                  tie_break='random', turn_end_order='host', legacy_replay=False, *, experimental=False,
@@ -173,6 +205,18 @@ class Match:
         self.setup['rules_version'] = self.battle.rules_version
         self.opening_trace = capture(self.battle)
         self.steps = []
+
+    def _playback_copy(self):
+        setup = self.setup.copy()
+        if self.battle.archived:
+            _restore_lineups(setup)
+        return Match(**setup)
+
+    def _finish_playback(self):
+        if self.battle.archived:
+            # A replay may be viewed and saved, never reused as a fresh lineup.
+            self.battle.replay_only = True
+            self.setup = canonical(self.setup)
 
     def play(self, left, right, *, switch_first=None):
         b = self.battle
@@ -225,20 +269,24 @@ class Match:
         # Select the original resolver before opening hooks and all random draws.
         # Never retry a failed verification under another rule version.
         setup.setdefault('rules_version', 1)
-        m = cls(**setup)
         opening = data.get('opening')
-        # Older trial banners were part of the saved log. Permit only their own rosters.
+        size = None
         if trial and isinstance(opening, list) and opening:
-            for size in (120, 165):
-                if opening[0] != f'{size} 精灵试验对战 · 未实现的词条跳过，不计入正式评测。':
-                    continue
-                from .terms import expansion
-                extra = expansion()
-                newer = set(map(int, extra['pets'])) if size == 120 else set(extra['added'])
-                if any(u.uid in newer for team in m.battle.teams for u in team):
-                    raise ValueError(f'旧 {size} 只试验回放包含扩展精灵。')
-                opening = [TRIAL_NOTICE, *opening[1:]]
-                break
+            for n in (120, 165, 242):
+                if opening[0] == trial_notice(n):
+                    size = n
+                    break
+        if size in (165, 242):
+            _restore_lineups(setup)
+        m = cls(**setup)
+        if size in (120, 165):
+            from .terms import expansion
+            extra = expansion()
+            newer = set(map(int, extra['pets'])) if size == 120 else set(extra['added'])
+            if any(u.uid in newer for team in m.battle.teams for u in team):
+                raise ValueError(f'旧 {size} 只试验回放包含扩展精灵。')
+        if size is not None:
+            opening = [m.battle.opening[0], *opening[1:]]
         verify(opening, m.battle.opening, '初始状态', 'opening')
         if not legacy:
             verify(canonical(data.get('opening_trace')), canonical(m.opening_trace), '开局', 'opening_trace')
@@ -253,9 +301,12 @@ class Match:
             actual = canonical(m.steps[-1])
             if legacy:
                 del actual['trace'], actual['decision']
+            elif (not trial or size == 242) and m.battle.rules_version == 13:
+                _compare_old_reserve_trace(step, actual)
             verify(canonical(step), actual, where)
         result = outcome(m.battle)
         if legacy and m.battle.done and m.battle.winner is None:
             result = '未分胜负'
         verify(data.get('result'), result, '回放结局', 'result')
+        m._finish_playback()
         return m

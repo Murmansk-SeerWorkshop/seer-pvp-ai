@@ -8,6 +8,7 @@ from tests.pvp.test_trial_watchers import cast
 from pvp.catalog import loadout
 from pvp.session import Match
 from tests.pvp.test_trial_session import record
+from tests.pvp import NEUTRAL
 
 UNUSED = [3378, 3406, 3407, 3467, 3516, 3529]
 
@@ -15,7 +16,7 @@ UNUSED = [3378, 3406, 3407, 3467, 3516, 3529]
 def team():
     moves = [m.id for m in loadout(4004, experimental=True)]
     moves[0] = 38472
-    return [dict(uid=4004, moves=moves), 3432, 3613, 3711, 12, 3941]
+    return [dict(uid=4004, moves=moves), 3432, 3613, 3711, NEUTRAL, 3941]
 
 
 class Kings(unittest.TestCase):
@@ -23,20 +24,20 @@ class Kings(unittest.TestCase):
         from pvp.trial_kings import kings
 
         self.assertEqual(len(kings()), 24)
-        b = Battle(team(), [12], experimental=True, standby=[UNUSED, []])
+        b = Battle(team(), [NEUTRAL], experimental=True, standby=[UNUSED, []])
         self.assertEqual(len(b.teams[0]), 6)
         self.assertEqual(b.choices(0), [1, 2, 3, 4, 5])
         self.assertEqual(b.standby[0], tuple(UNUSED))
-        for ids in ([12], [3378, 3378], ['3516'], [False], [99999], UNUSED + [3022]):
+        for ids in ([NEUTRAL], [3378, 3378], ['3516'], [False], [99999], UNUSED + [3022]):
             with self.assertRaises(ValueError):
-                Battle(team(), [12], experimental=True, standby=[ids, []])
+                Battle(team(), [NEUTRAL], experimental=True, standby=[ids, []])
         for settings in ({}, {'experimental': True, 'rules_version': 10}):
             with self.assertRaises(ValueError):
                 Battle([4950], [4950], standby=[UNUSED, []], **settings)
 
     def test_only_unused_kings_count_at_four_five_six(self):
         for n in (3, 4, 5):
-            b = Battle(team(), [12, 2724], experimental=True, standby=[UNUSED[:n], []])
+            b = Battle(team(), [NEUTRAL, 2724], experimental=True, standby=[UNUSED[:n], []])
             u, mirror, flower, law, plain, dark = b.teams[0]
             for p in b.teams[0][1:]:
                 p.hp -= 150
@@ -56,7 +57,7 @@ class Kings(unittest.TestCase):
             self.assertEqual(mirror.hp, mirror.maxhp - 20)
 
     def test_seal_follows_enemy_side_for_one_real_use(self):
-        b = Battle(team(), [12, 3434], experimental=True, standby=[UNUSED, []])
+        b = Battle(team(), [NEUTRAL, 3434], experimental=True, standby=[UNUSED, []])
         u = b.front(0)
         b.execute(u, 38472, True)
         b.switch(1, 1)
@@ -65,7 +66,7 @@ class Kings(unittest.TestCase):
         self.assertFalse(b.execute(v, 31098, False).invalid)
 
     def test_duplicate_and_serialized_standby(self):
-        m = Match(team(), [12], experimental=True, standby=[UNUSED, []])
+        m = Match(team(), [NEUTRAL], experimental=True, standby=[UNUSED, []])
         m.play(38472, 10008)
         saved = record(m)
         replay = Match.replay(saved, experimental=True)

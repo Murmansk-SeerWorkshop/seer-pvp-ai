@@ -5,12 +5,13 @@ import unittest
 from pvp import Battle
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
+from tests.pvp import NEUTRAL
 
 
 class EventObservation(unittest.TestCase):
     def test_rebirth_from_bench_once_excludes_old_rules_and_costs(self):
         for version in (10, 11):
-            b = Battle([12, 4915], [12], experimental=True, rules_version=version)
+            b = Battle([NEUTRAL, 4915], [NEUTRAL], experimental=True, rules_version=version)
             b.switch(0, 1)
             u, v = b.front(0), b.front(1)
             v.give('测试', 2)
@@ -64,7 +65,7 @@ class EventObservation(unittest.TestCase):
         for mark, fraction, bonus, pct in ((2108, 3, 1, 60), (2100, 4, 0, 40)):
             b = Battle(
                 [dict(uid=4915, soul=mark)],
-                [dict(uid=12, panel={'hp': 3500})],
+                [dict(uid=NEUTRAL, panel={'hp': 3500})],
                 experimental=True,
                 rules_version=11,
             )

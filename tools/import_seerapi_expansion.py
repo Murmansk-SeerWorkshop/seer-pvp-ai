@@ -30,8 +30,8 @@ def build(root):
         raise ValueError('出现跨池魂印或来源冲突技能，需复核')
     december = sorted(int(k) for k, row in roster.items() if '12月补充名单' in row['入池依据'].split('、'))
     added = sorted(int(k) for k, row in roster.items() if row['入池依据'] == '12月补充名单')
-    if (len(december), len(added), len(roster) - len(added)) != (222, 77, 165):
-        raise ValueError('12 月补充名单与原 165 只名单不一致')
+    if (len(december), len(added), len(roster) - len(added)) != (222, 77, 164) or "12" in roster:
+        raise ValueError('12 月补充名单与保留的 164 只名单不一致')
     if not set(added) <= set(map(int, pets)):
         raise ValueError('新增编号与双榜名单有重叠')
     marks = {}

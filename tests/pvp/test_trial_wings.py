@@ -3,6 +3,7 @@
 import unittest
 from pvp import Battle, registry, trial_souls
 from tests.pvp.test_trial_watchers import battle, cast
+from tests.pvp import NEUTRAL
 
 
 class WingTiming(unittest.TestCase):
@@ -18,7 +19,7 @@ class WingTiming(unittest.TestCase):
         self.assertEqual(len(v.status), 2)
 
     def test_first_2_wings_forced_by_2_bench_deaths(self):
-        b = Battle([3705, 12, 2724], [3434], experimental=True)
+        b = Battle([3705, NEUTRAL, 2724], [3434], experimental=True)
         u, v = b.front(0), b.front(1)
         for p in b.teams[0][1:]:
             p.hp = 0

@@ -6,14 +6,15 @@ from pvp import Battle, attack_rules, registry, trial_effects
 from pvp.catalog import loadout, skill
 from pvp.state import Cast
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
-def paired(uid, sid, foe=12, **kwargs):
+def paired(uid, sid, foe=NEUTRAL, **kwargs):
     moves = [m.id for m in loadout(uid, experimental=True)]
     if sid not in moves:
         moves[4 if skill(uid, sid, experimental=True).fifth else 0] = sid
     b = Battle(
-        [dict(uid=uid, moves=moves, **kwargs), 2724 if uid != 2724 else 12],
+        [dict(uid=uid, moves=moves, **kwargs), 2724 if uid != 2724 else NEUTRAL],
         [dict(uid=foe, panel={'hp': 5000})],
         seed=93,
         experimental=True,
@@ -93,7 +94,7 @@ class EarlyTables(unittest.TestCase):
         self.assertEqual(u.element, before[0])
 
     def test_contact_caps_are_not_reused(self):
-        b, c = paired(12, 10057, foe=3434)
+        b, c = paired(NEUTRAL, 10057, foe=3434)
         u, v = c.user, c.target
         v.hp = 20
         registry.prepare(b, c)
@@ -114,7 +115,7 @@ class EarlyTables(unittest.TestCase):
         self.assertEqual(u.base, before)
 
     def test_910_only_reaches_the_next_actual_replacement_after_ko(self):
-        b = Battle([3665], [2724, 12], experimental=True)
+        b = Battle([3665], [2724, NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         c = Cast(u, v, u.skills[32300], True)
         trial_effects.verdict(b, c, False)

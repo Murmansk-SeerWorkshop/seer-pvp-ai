@@ -8,11 +8,12 @@ from tests.pvp.test_trial_classic import paired
 
 from pvp.state import bind_faith
 from pvp import attack_rules
+from tests.pvp import NEUTRAL
 
 
 class HuntTests(unittest.TestCase):
     def test_hunter_retarget_and_hit(self):
-        b = Battle([4745, 3383], [12, 3434, 2724], experimental=True)
+        b = Battle([4745, 3383], [NEUTRAL, 3434, 2724], experimental=True)
         u, v = b.front(0), b.front(1)
         self.assertTrue(v.memory['狩杀之的'])
         c = cast(u, v, False)
@@ -33,7 +34,7 @@ class HuntTests(unittest.TestCase):
         self.assertTrue(registry.trial_sure_hit(b, u, c.move))
 
     def test_modal_loss_is_unique(self):
-        b = Battle([4898], [dict(uid=i, panel={'hp': 2000}) for i in (12, 3434, 2724)], experimental=True)
+        b = Battle([4898], [dict(uid=i, panel={'hp': 2000}) for i in (NEUTRAL, 3434, 2724)], experimental=True)
         u, v = b.front(0), b.front(1)
         for i, p in enumerate(b.teams[1]):
             bind_faith(p, u)
@@ -127,7 +128,7 @@ class HuntTests(unittest.TestCase):
         self.assertIn(c.id, b.actions(0))
 
     def test_forward_linked_effectiveness_charge_once(self):
-        b = Battle([4600, 3434, 12], [3554], experimental=True)
+        b = Battle([4600, 3434, NEUTRAL], [3554], experimental=True)
         p, u, v = b.front(0), b.front(1), b.teams[0][1]
         v.memory['未来链接'] = 2
         c = cast(u, p)

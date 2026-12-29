@@ -5,6 +5,7 @@ from pvp import Battle, registry, trial_effects
 from tests.pvp.test_trial_watchers import battle, cast
 from tests.pvp.test_trial_spans import advance
 from tests.pvp.test_trial_classic import paired
+from tests.pvp import NEUTRAL
 
 
 class Covenants(unittest.TestCase):
@@ -78,7 +79,7 @@ class Covenants(unittest.TestCase):
     def test_sword_targets_highest_bench_and_revives(self):
         from pvp.soul_covenants import judgment, victory
 
-        b = Battle([4321, 12], [2724, dict(uid=12, panel={'hp': 2500}), 3434], experimental=True)
+        b = Battle([4321, NEUTRAL], [2724, dict(uid=NEUTRAL, panel={'hp': 2500}), 3434], experimental=True)
         u = b.front(0)
         victim = b.teams[1][1]
         self.assertIs(judgment(b, 1), victim)
@@ -187,7 +188,7 @@ class CounterCarry(unittest.TestCase):
         self.assertEqual(v.hp, 260)
 
     def test_preloaded_shield_is_transferred_with_remainder(self):
-        b, u, v = battle(4187, bench=12)
+        b, u, v = battle(4187, bench=NEUTRAL)
         c = cast(u, v, False)
         self.assertEqual(c.id, 29399)
         trial_effects.hit(b, c)

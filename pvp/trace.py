@@ -72,6 +72,8 @@ def details(trace):
     for n in trace['net']:
         if n['net_loss'] or n['residual']:
             diff = f"  另有体力变化 {n['residual']:+}" if n['residual'] else ''
+            if n.get('retired_hp'):
+                diff += f"  含副位退场 {n['retired_hp']}"
             yield f"  {_who(n)} 合计净扣血 {n['net_loss']:+}（{n['before']}→{n['after']}）{diff}"
     for rule in trace['rules']:
         label = '触发' if rule['triggered'] else '未触发'

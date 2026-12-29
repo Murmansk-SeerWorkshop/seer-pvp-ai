@@ -39,6 +39,7 @@ def validate(b, standby):
     if standby is None:
         return (), ()
     from .trial import roster
+    from .catalog import _ArchivedId
 
     if not (
         b.experimental and b.rules_version >= 11 and isinstance(standby, (tuple, list)) and len(standby) == 2
@@ -48,7 +49,7 @@ def validate(b, standby):
         if (
             not isinstance(rows, (tuple, list))
             or len(rows) > 6
-            or any(type(m) is not int or m not in roster() for m in rows)
+            or any(m is not _ArchivedId.BIRD and (type(m) is not int or m not in roster()) for m in rows)
             or len(set(rows)) != len(rows)
             or set(rows).intersection(p.uid for p in team)
         ):

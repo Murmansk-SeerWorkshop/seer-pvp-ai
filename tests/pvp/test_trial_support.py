@@ -5,12 +5,13 @@ import unittest
 from pvp import Battle
 from pvp import soul_group_c_late as stars
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 def match(soul=1940, *, version=11):
     return Battle(
-        [dict(uid=12, panel={'hp': 1500}), dict(uid=4706, soul=soul)],
-        [dict(uid=12, panel={'hp': 3000}), 2724],
+        [dict(uid=NEUTRAL, panel={'hp': 1500}), dict(uid=4706, soul=soul)],
+        [dict(uid=NEUTRAL, panel={'hp': 3000}), 2724],
         experimental=True,
         rules_version=version,
         audit=True,

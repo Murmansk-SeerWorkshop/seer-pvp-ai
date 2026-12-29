@@ -5,6 +5,7 @@ import unittest
 from pvp import Battle, trial_effects as effects
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
+from tests.pvp import NEUTRAL
 
 
 class Prophecies(unittest.TestCase):
@@ -63,7 +64,7 @@ class Prophecies(unittest.TestCase):
         self.assertEqual((u.hp, ally.hp, u.pp[36554]), (hp, 199, 6))
 
     def test_fifth_triumph_damage_and_ko_restore_lowest(self):
-        b = Battle([4498, 12, 2724], [dict(uid=12, panel={'hp': 3000})], experimental=True, rules_version=11)
+        b = Battle([4498, NEUTRAL, 2724], [dict(uid=NEUTRAL, panel={'hp': 3000})], experimental=True, rules_version=11)
         u, v = b.front(0), b.front(1)
         first, last = b.teams[0][1:]
         first.hp = last.hp = 33

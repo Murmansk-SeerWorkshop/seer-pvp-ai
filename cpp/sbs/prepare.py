@@ -1,10 +1,9 @@
-"""Stage only the offline battle engine from a pinned external source."""
+"""Prepare the checked-in offline engine. Only the game database is external."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 from pathlib import Path
-import re
 import tarfile
 
 BASE = Path(__file__).resolve().parent
@@ -12,64 +11,100 @@ PREFIX = "DeepSee-R-Training-17235/engine/"
 DATABASE = "scripts/data/processed/seer_unity.sqlite"
 DB_HASH = "cc3d2cf48661290d38ca42eab1b36bbd53db10141f757cb29612c6560e2ff9b5"
 PACKAGE_HASH = "ad1e7856a246ca7b5dd41ba71866a5929855d7b00257ca0d888b19823f205cfb"
-SOURCE_HASH = "f3e25ccda1f2bacdd1f436cd42ffa1c722b87f42e55f300131c263a2d66315f9"
-SOURCE = re.compile(
-    r"(?:src/(?:db|effects|entities|fsm|primitives|utils)/[\w-]+\.cpp"
-    r"|src/server/legal_actions\.cpp|include/server/(?:legal_actions|output_json)\.h"
-    r"|include/(?!(?:server|net|thread_pool)/)(?:[\w-]+/)*[\w-]+\.(?:h|hpp)"
-    r"|resources/[\w-]+\.h|resources/(?:moves|soul|suit)_lib/(?:[\w-]+/)*[\w-]+\.(?:cpp|h|hpp)"
-    r"|third_party/nlohmann/json\.hpp)", re.ASCII)
+# The same lock digest is checked against staged Git objects by tools/check_public.py.
+LOCK_HASH = "34bb7eec7c92e2d04c678375cd8d72857cd94359dcbdc67043b445d0a4a8e941"
+ADDITIONS = {
+    "include/astra_gear.h", "include/astra_outfit_effects.h", "include/astra_priority.h",
+    "resources/moves_lib/astra_catalog.cpp", "resources/soul_lib/astra_catalog.cpp",
+    "resources/suit_lib/astra_outfits.cpp",
+}
 
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def fingerprint(sources: dict[str, bytes]) -> str:
-    lines = (f"{name} {sha(sources[name])}\n" for name in sorted(sources))
-    return sha("".join(lines).encode("ascii"))
+def upstream() -> dict[str, str]:
+    """SHA-256 of the LF-normalized originals before any local changes."""
+    data = (BASE / "upstream.sha256").read_bytes().replace(b"\r\n", b"\n")
+    if sha(data) != LOCK_HASH:
+        raise ValueError("unexpected upstream manifest")
+    return {name: digest for digest, name in
+            (line.split("  ", 1) for line in data.decode("ascii").splitlines())}
 
 
-def unpack(stream) -> dict[str, bytes]:
-    """Read regular engine inputs into memory. Never extract paths from a tar file."""
-    files = {}
+def read_source(root: Path, name: str) -> bytes:
+    path = root / name
+    if path.is_symlink() or path.resolve() != path:
+        raise ValueError(f"link in engine sources: {name}")
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
+def verify_checkout(engine: Path, original: dict[str, str]) -> None:
+    """Optional audit of the old --engine input. Never build from that checkout."""
+    root = engine.resolve(strict=True)
+    for name, digest in original.items():
+        if sha(read_source(root, name)) != digest:
+            raise ValueError(f"unexpected upstream source: {name}")
+
+
+def sources(engine: Path, original: dict[str, str]) -> dict[str, bytes]:
+    if engine.is_symlink():
+        raise ValueError("linked source directory")
+    root = engine.resolve(strict=True)
+    expected = original.keys() | ADDITIONS
+    actual = set()
+    for path in root.rglob("*"):
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError(f"unexpected link: {path}")
+        if not path.is_dir():
+            actual.add(path.relative_to(root).as_posix())
+    if actual != expected:
+        raise ValueError(f"missing: {sorted(expected - actual)}, unexpected: {sorted(actual - expected)}")
+    result = {}
+    for name in sorted(expected):
+        data = read_source(root, name)
+        notice = b"// AstraSeer " if name in ADDITIONS else b"// Modified by AstraSeer "
+        if sha(data) != original.get(name) and not data.startswith(notice):
+            raise ValueError(f"missing AstraSeer modification notice: {name}")
+        result[name] = data
+    return result
+
+
+def unpack(stream) -> bytes:
+    """Read just the pinned database, never external sources or executable files."""
+    data = None
     with tarfile.open(fileobj=stream, mode="r|gz") as archive:
         for entry in archive:
-            if not entry.name.startswith(PREFIX):
+            if entry.name != PREFIX + DATABASE:
                 continue
-            name = entry.name[len(PREFIX):]
-            if name != DATABASE and not SOURCE.fullmatch(name):
-                continue
-            cap = 8585216 if name == DATABASE else 1024 * 1024
-            if (not entry.isfile() or not 0 < entry.size <= cap or name in files
-                    or len(files) >= 1400):
-                raise ValueError(f"unexpected archive member {name}")
+            if data is not None or not entry.isfile() or not 0 < entry.size <= 8585216:
+                raise ValueError("unexpected database member")
             with archive.extractfile(entry) as member:
-                files[name] = member.read()
-    return files
+                data = member.read()
+    if data is None:
+        raise ValueError("missing database member")
+    return data
 
 
-def local(engine: Path, database: Path) -> dict[str, bytes]:
-    engine = engine.resolve(strict=True)
-    files = {}
-    for path in engine.rglob("*"):
-        name = path.relative_to(engine).as_posix()
-        if SOURCE.fullmatch(name):
-            if path.is_symlink() or not path.resolve().is_relative_to(engine):
-                raise ValueError(f"unexpected upstream path {name}")
-            files[name] = path.read_bytes()
-    files[DATABASE] = database.read_bytes()
-    return files
-
-
-def verify(inputs: dict[str, bytes]) -> None:
-    if sha(inputs.get(DATABASE, b"")) != DB_HASH:
+def database(*, path: Path | None = None, archive: Path | None = None) -> bytes:
+    if archive is not None:
+        with archive.open("rb") as raw:
+            digest = hashlib.sha256()
+            for block in iter(lambda: raw.read(1024 * 1024), b""):
+                digest.update(block)
+            if digest.hexdigest() != PACKAGE_HASH:
+                raise ValueError("unexpected archive SHA-256")
+            raw.seek(0)
+            data = unpack(raw)
+    elif path is not None:
+        with path.open("rb") as raw:
+            data = raw.read(8585216 + 1)
+    else:
+        raise ValueError("missing database")
+    if sha(data) != DB_HASH:
         raise ValueError("unexpected database, use the 17235 package")
-    sources = {name: data.replace(b"\r\n", b"\n")
-               for name, data in inputs.items() if name != DATABASE}
-    if fingerprint(sources) != SOURCE_HASH:
-        raise ValueError("unexpected upstream source, use the pinned revision")
-    inputs.update(sources)
+    return data
 
 
 def stage(dest: Path, files: dict[str, bytes]) -> None:
@@ -105,37 +140,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--archive", type=Path)
-    group.add_argument("--engine", type=Path)
-    parser.add_argument("--database", type=Path)
+    group.add_argument("--database", type=Path)
+    group.add_argument("--sources-only", action="store_true")
+    parser.add_argument("--engine", type=Path, help="also verify an original upstream checkout")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.archive:
-        if args.database:
-            parser.error("--database is only for --engine")
-        with args.archive.open("rb") as raw:
-            digest = hashlib.sha256()
-            for block in iter(lambda: raw.read(1024 * 1024), b""):
-                digest.update(block)
-            if digest.hexdigest() != PACKAGE_HASH:
-                raise ValueError("unexpected archive SHA-256")
-            raw.seek(0)
-            sources = unpack(raw)
-    else:
-        if not args.database:
-            parser.error("--engine requires --database")
-        sources = local(args.engine, args.database)
-    verify(sources)
-    print(f"Verified {len(sources) - 1} upstream sources and database")
-    overrides = BASE / "engine"
-    for path in overrides.rglob("*"):
-        if path.is_dir():
-            continue
-        name = path.relative_to(overrides).as_posix()
-        if not SOURCE.fullmatch(name) or path.is_symlink():
-            raise ValueError(f"invalid engine file {name}")
-        sources[name] = path.read_bytes()
-    stage(args.output, sources)
-    print(f"Staged {len(sources) - 1} C++ inputs")
+    if args.engine and not args.database:
+        parser.error("--engine requires --database")
+    original = upstream()
+    if args.engine:
+        verify_checkout(args.engine, original)
+    files = sources(BASE / "engine", original)
+    print(f"Verified {len(files)} checked-in C++ files")
+    if not args.sources_only:
+        files[DATABASE] = database(path=args.database, archive=args.archive)
+    stage(args.output, files)
 
 
 if __name__ == "__main__":

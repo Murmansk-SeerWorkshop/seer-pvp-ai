@@ -6,6 +6,7 @@ import unittest
 
 from pvp.engine import Battle
 from pvp.session import Match
+from tests.pvp import NEUTRAL
 
 
 class CurtainEntries(unittest.TestCase):
@@ -17,7 +18,7 @@ class CurtainEntries(unittest.TestCase):
 
     def test_white_uses_only_hp_at_each_new_entry_and_has_no_retroactive_tick(self):
         for seat in (0, 1):
-            teams = [[4861, 12], [12, 3022]][::1 if seat == 0 else -1]
+            teams = [[4861, NEUTRAL], [NEUTRAL, 3022]][::1 if seat == 0 else -1]
             b = Battle(*teams, experimental=True, audit=True)
             u, v = b.front(seat), b.front(1-seat)
             self.assertEqual((u.hp, u.maxhp), (477, 481))
@@ -32,14 +33,14 @@ class CurtainEntries(unittest.TestCase):
             other = b.front(1-seat)
             self.assertEqual(other.hp, other.maxhp-other.maxhp//100)
             self.assertTrue(all(row['residual'] == 0 for row in b.ledger.report(b)['net']))
-        old = Battle([4861], [12], experimental=True, rules_version=9)
+        old = Battle([4861], [NEUTRAL], experimental=True, rules_version=9)
         self.assertEqual(old.front(0).hp, 481)
 
     def test_red_uses_only_unique_highest_status_resistance_until_departure(self):
         from pvp.passives import status_resistance
         for sleep in (24, 25, 26):
-            lead = dict(uid=12, resist={'睡眠': sleep, '中毒': 25, '固定': 50})
-            b = Battle([lead, self.butterfly(38228)], [12], experimental=True)
+            lead = dict(uid=NEUTRAL, resist={'睡眠': sleep, '中毒': 25, '固定': 50})
+            b = Battle([lead, self.butterfly(38228)], [NEUTRAL], experimental=True)
             u = b.front(0)
             self.assertEqual(status_resistance(b, u, '睡眠'), sleep + 20 * (sleep > 25))
             self.assertEqual(status_resistance(b, u, '中毒'), 25 + 20 * (sleep < 25))
@@ -48,7 +49,7 @@ class CurtainEntries(unittest.TestCase):
             self.assertEqual(status_resistance(b, u, '睡眠'), sleep)
 
     def test_blue_grants_one_turn_of_tempering_before_true_damage(self):
-        b = Battle([12, self.butterfly(38227)], [12], experimental=True)
+        b = Battle([NEUTRAL, self.butterfly(38227)], [NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         self.assertIn('砥砺', u.status)
         b.damage(v, u, 100, '真实')
@@ -57,8 +58,8 @@ class CurtainEntries(unittest.TestCase):
         self.assertNotIn('砥砺', u.status)
 
     def test_yellow_blocks_critical_hits_for_two_turns_only(self):
-        b = Battle([dict(uid=12, panel={'hp': 2000}), self.butterfly(38226)],
-                   [12], experimental=True, seed=6)
+        b = Battle([dict(uid=NEUTRAL, panel={'hp': 2000}), self.butterfly(38226)],
+                   [NEUTRAL], experimental=True, seed=6)
         u, v = b.front(0), b.front(1)
         v.give('必暴', 3, removable=False)
         for turn in (1, 2, 3):
@@ -72,7 +73,7 @@ class CurtainEntries(unittest.TestCase):
 
     def test_black_failure_halves_only_three_kinds_even_if_other_effects_apply(self):
         for blocked in (False, True):
-            b = Battle([12, 3022], [dict(uid=12, panel={'hp': 2000})], experimental=True)
+            b = Battle([NEUTRAL, 3022], [dict(uid=NEUTRAL, panel={'hp': 2000})], experimental=True)
             b.party[0]['幕'] = 5
             u, v = b.teams[0][1], b.front(1)
             if blocked:
@@ -104,13 +105,13 @@ class SeaOfTrees(unittest.TestCase):
                 effects._plan.cache_clear()
                 with patch.object(effects, 'references', return_value=refs):
                     self.assertFalse(effects.has(29211, 2190))
-                    b = Battle([3739], [12], experimental=True)
+                    b = Battle([3739], [NEUTRAL], experimental=True)
                     self.assertEqual(b.front(0).maxhp, 491)
             finally:
                 effects._plan.cache_clear()
 
     def test_blocked_recovery_does_not_remove_the_cap_until_after_the_turn(self):
-        b = Battle([12, 3739], [12], experimental=True, audit=True)
+        b = Battle([NEUTRAL, 3739], [NEUTRAL], experimental=True, audit=True)
         u = b.teams[0][1]
         u.give('湮灭', 1)
         b.switch(0, 1)
@@ -128,7 +129,7 @@ class SeaOfTrees(unittest.TestCase):
             self.assertIn('待核', soul_note(uid, mark))
             self.assertNotIn('待核未实现', soul_note(uid, mark))
         for rule in (9, 10):
-            game = Match([3739, 12], [4861, 12], experimental=True, rules_version=rule)
+            game = Match([3739, NEUTRAL], [4861, NEUTRAL], experimental=True, rules_version=rule)
             game.play("switch:1", "switch:1", switch_first=1)
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "fields.json"
@@ -142,7 +143,7 @@ class SeaOfTrees(unittest.TestCase):
         from pvp.trial import missing
         regular = dict(uid=3739, moves=[32662, 26426, 32664, 22517])
         for unit, version, hp in ((3739, 9, 491), (regular, 10, 491), (3739, 10, 594)):
-            b = Battle([unit, 12], [12], experimental=True, audit=True, rules_version=version)
+            b = Battle([unit, NEUTRAL], [NEUTRAL], experimental=True, audit=True, rules_version=version)
             u = b.front(0)
             self.assertEqual((u.hp, u.maxhp), (hp, hp))
             b.switch(0, 1)
@@ -153,7 +154,7 @@ class SeaOfTrees(unittest.TestCase):
         self.assertNotIn('2190', missing(3739, 29211, rules_version=10))
 
     def test_true_damage_and_expiry_use_distinct_windows(self):
-        b = Battle([3739, 12], [12], experimental=True, audit=True)
+        b = Battle([3739, NEUTRAL], [NEUTRAL], experimental=True, audit=True)
         u, v = b.front(0), b.front(1)
         b.change(v, 1)
         v.give('必中', 3)
@@ -170,7 +171,7 @@ class SeaOfTrees(unittest.TestCase):
         self.assertTrue(all(row['residual'] == 0 for row in b.ledger.report(b)['net']))
 
     def test_bench_owner_pays_skill_power_but_only_active_ally_can_purge(self):
-        b = Battle([3739, 12], [12], experimental=True, audit=True)
+        b = Battle([3739, NEUTRAL], [NEUTRAL], experimental=True, audit=True)
         owner, ally = b.teams[0]
         v = b.front(1)
         self.assertTrue(b.party[0].get('苍茫树海'))
@@ -188,7 +189,7 @@ class SeaOfTrees(unittest.TestCase):
     def test_full_210_blocks_repeat_the_linked_effects_without_spending_pp(self):
         for hp, layers in ((999, 0), (1000, 1), (2000, 2)):
             b = Battle([dict(uid=3739, panel={'hp': hp})],
-                       [dict(uid=12, panel={'hp': 3000})], experimental=True, audit=True)
+                       [dict(uid=NEUTRAL, panel={'hp': 3000})], experimental=True, audit=True)
             b.start()
             u, v = b.front(0), b.front(1)
             before = dict(u.pp)
@@ -205,7 +206,7 @@ class OpeningPanels(unittest.TestCase):
     def test_executors_change_hp_at_full_and_cap_on_loss(self):
         from pvp import soul_group_b_tail as source
         for bench in (False, True):
-            b = Battle(([12] if bench else []) + [4258], [12], experimental=True, audit=True)
+            b = Battle(([NEUTRAL] if bench else []) + [4258], [NEUTRAL], experimental=True, audit=True)
             owner = b.teams[0][-1]
             self.assertEqual((owner.memory['执行者'], owner.maxhp, owner.hp), (5, 525, 525))
             self.assertEqual(owner.base['hp'], 485)
@@ -221,12 +222,12 @@ class OpeningPanels(unittest.TestCase):
                 b.switch(0, 1)
                 self.assertEqual(owner.maxhp, 517)
             self.assertTrue(all(row['residual'] == 0 for row in b.ledger.report(b)['net']))
-        old = Battle([4258], [12], experimental=True, rules_version=8)
+        old = Battle([4258], [NEUTRAL], experimental=True, rules_version=8)
         self.assertEqual(old.front(0).maxhp, 485)
 
     def test_executors_do_not_revive_or_restore_a_vanished_unit(self):
         from pvp import soul_group_b_tail as source
-        b = Battle([4258, 12], [12], experimental=True)
+        b = Battle([4258, NEUTRAL], [NEUTRAL], experimental=True)
         u = b.front(0)
         u.hp = 0
         b.resolve_ko()
@@ -238,7 +239,7 @@ class OpeningPanels(unittest.TestCase):
 
     def test_tortoise_opening_is_once_and_does_not_use_raised_defenses(self):
         for side in (0, 1):
-            teams = [[12], [12, 4995]][::1 if side else -1]
+            teams = [[NEUTRAL], [NEUTRAL, 4995]][::1 if side else -1]
             b = Battle(*teams, experimental=True, audit=True)
             u = b.teams[side][1]
             self.assertEqual((u.hp, u.maxhp, u.base['spe']), (473, 473, 216))
@@ -248,14 +249,14 @@ class OpeningPanels(unittest.TestCase):
             self.assertEqual((u.hp, u.maxhp), (473, 473))
         for version, hp in ((8, 1000), (9, 1046)):
             b = Battle([dict(uid=4995, panel={'hp': 1000, 'def': 103, 'spd': 204})],
-                       [12], experimental=True, rules_version=version)
+                       [NEUTRAL], experimental=True, rules_version=version)
             self.assertEqual(b.front(0).hp, hp)
 
 
 class MatrixAndExchange(unittest.TestCase):
     @staticmethod
     def setup_matrix(rules=9):
-        b = Battle([4333, 12], [12, 3022], experimental=True, rules_version=rules, audit=True)
+        b = Battle([4333, NEUTRAL], [NEUTRAL, 3022], experimental=True, rules_version=rules, audit=True)
         u, v = b.front(0), b.front(1)
         for mid in v.pp:
             v.pp[mid] = v.skills[mid].pp
@@ -263,14 +264,14 @@ class MatrixAndExchange(unittest.TestCase):
 
     def test_enemy_entry_fires_once_per_arrival(self):
         for side in (0, 1):
-            teams = [[4333], [12, 3022]][::1 if not side else -1]
+            teams = [[4333], [NEUTRAL, 3022]][::1 if not side else -1]
             b = Battle(*teams, experimental=True)
             u, v = b.front(side), b.front(1-side)
             self.assertEqual((list(v.pp.values()).count(0), u.charges['个人下次必暴']), (1, 2))
             u.charges['个人下次必暴'] = 1
             b.switch(1-side, 1)
             self.assertEqual((list(b.front(1-side).pp.values()).count(0), u.charges['个人下次必暴']), (1, 2))
-        old = Battle([4333], [12], experimental=True, rules_version=8)
+        old = Battle([4333], [NEUTRAL], experimental=True, rules_version=8)
         self.assertNotIn(0, old.front(1).pp.values())
 
     def test_attack_and_attribute_thresholds_are_independent(self):
@@ -307,7 +308,7 @@ class MatrixAndExchange(unittest.TestCase):
 
     def test_critical_and_normal_hits_take_separate_paths(self):
         for guaranteed in (False, True):
-            b = Battle([4333], [dict(uid=12, panel={'hp': 1100, 'def': 400, 'spd': 400})],
+            b = Battle([4333], [dict(uid=NEUTRAL, panel={'hp': 1100, 'def': 400, 'spd': 400})],
                        seed=3, experimental=True, audit=True)
             u, v = b.front(0), b.front(1)
             b.start()
@@ -340,7 +341,7 @@ class MatrixAndExchange(unittest.TestCase):
     def test_fear_only_when_exchange_gives_the_entrant_more_hp(self):
         for side in (0, 1):
             for seed, fear in ((1, True), (2, False)):
-                teams = [[12, 4972], [12]][::-1 if side else 1]
+                teams = [[NEUTRAL, 4972], [NEUTRAL]][::-1 if side else 1]
                 b = Battle(*teams, seed=seed, experimental=True, audit=True)
                 u, v = b.teams[side][1], b.front(1-side)
                 b.set_hp(u, 80, '测试')
@@ -353,7 +354,7 @@ class MatrixAndExchange(unittest.TestCase):
 
     def test_direct_exchange_uses_two_original_values_no_heal_or_damage(self):
         for version in (8, 9):
-            b = Battle([12, 4972], [dict(uid=12, panel={'hp': 600})],
+            b = Battle([NEUTRAL, 4972], [dict(uid=NEUTRAL, panel={'hp': 600})],
                        experimental=True, audit=True, rules_version=version)
             entrant = b.teams[0][1]
             b.set_hp(entrant, 310, '测试')
@@ -365,7 +366,7 @@ class MatrixAndExchange(unittest.TestCase):
             self.assertEqual((entrant.hp, b.front(1).hp), (180, 310))
             self.assertTrue(b.front(1).value('封属'))
             self.assertTrue(all(row['residual'] == 0 for row in b.ledger.report(b)['net']))
-        b = Battle([4972], [dict(uid=12, panel={'hp': 600})], experimental=True)
+        b = Battle([4972], [dict(uid=NEUTRAL, panel={'hp': 600})], experimental=True)
         self.assertEqual((b.front(0).hp, b.front(1).hp), (381, 381))
         self.assertFalse(b.front(1).value('封属') or b.front(1).status)
 
@@ -376,7 +377,7 @@ class FinalWings(unittest.TestCase):
     @staticmethod
     def two_turns(rules, wing_side, *, limit=50):
         teams = [[dict(uid=4950, panel={'atk': 500})],
-                 [dict(uid=12, panel={'hp': 50}), dict(uid=2987, panel={'hp': 70})]]
+                 [dict(uid=NEUTRAL, panel={'hp': 50}), dict(uid=2987, panel={'hp': 70})]]
         if wing_side == 0:
             teams.reverse()
         m = Match(*teams, seed=1, limit=limit, experimental=True, rules_version=rules)
@@ -414,7 +415,7 @@ class FinalWings(unittest.TestCase):
 
     def test_both_teams_gone_is_independent_of_owner_order(self):
         for host in (0, 1):
-            b = Battle([2987, 12], [2987, 12], host=host, experimental=True)
+            b = Battle([2987, NEUTRAL], [2987, NEUTRAL], host=host, experimental=True)
             for wing, reserve in b.teams:
                 wing.hp = reserve.hp = 0
                 reserve.out = True
@@ -425,7 +426,7 @@ class FinalWings(unittest.TestCase):
             self.assertTrue(all(team[1].hp for team in b.teams))
 
     def test_ko_with_a_survivor_keeps_the_real_choice(self):
-        b = Battle([2987, 12, 3022], [12], experimental=True)
+        b = Battle([2987, NEUTRAL, 3022], [NEUTRAL], experimental=True)
         wing, fallen, live = b.teams[0]
         wing.hp = fallen.hp = 0
         fallen.out = True
@@ -439,7 +440,7 @@ class FinalWings(unittest.TestCase):
 
     def test_reserve_body_is_not_a_wipe(self):
         for host in (0, 1):
-            b = Battle([4950], [2987, 12], host=host, experimental=True)
+            b = Battle([4950], [2987, NEUTRAL], host=host, experimental=True)
             b.front(0).hp = 0
             wing, ally = b.teams[1]
             wing.hp = ally.hp = 0
@@ -453,7 +454,7 @@ class FinalWings(unittest.TestCase):
     def test_rule_eight_keeps_the_previous_return_to_play(self):
         m = self.two_turns(8, 1)
         self.assertFalse(m.battle.done)
-        self.assertEqual(m.battle.front(1).uid, 12)
+        self.assertEqual(m.battle.front(1).uid, NEUTRAL)
         self.assertNotIn('settlement_alive', m.steps[-1]['state'])
 
 
@@ -482,7 +483,7 @@ class SimultaneousEntry(unittest.TestCase):
         for host in (0, 1):
             for first in (0, 1):
                 with self.subTest(host=host, first=first):
-                    m = Match([12, 3740], [4866, 3512], host=host, experimental=True)
+                    m = Match([NEUTRAL, 3740], [4866, 3512], host=host, experimental=True)
                     m.play('switch:1', 'switch:1', switch_first=first)
                     events = m.steps[-1]['events']
                     names = [s.split()[1] for s in events if s.endswith(' 登场')]
@@ -492,7 +493,7 @@ class SimultaneousEntry(unittest.TestCase):
                     self.assertEqual(m.steps[-1]['switch_first'], first)
 
     def test_dual_replacement_allows_the_recorded_order(self):
-        b = Battle([12, 3740, 3512], [12, 3512, 3740], experimental=True)
+        b = Battle([NEUTRAL, 3740, 3512], [NEUTRAL, 3512, 3740], experimental=True)
         b.front(0).hp = b.front(1).hp = 0
         b.resolve_ko()
         self.assertEqual(len(b.pending), 2)
@@ -503,7 +504,7 @@ class SimultaneousEntry(unittest.TestCase):
     def test_order_validation_precedes_rng_and_state_changes(self):
         for first, right, version in ((True, 'switch:1', 6), (2, 'switch:1', 6),
                                       (1, 20017, 6), (0, 'switch:1', 5)):
-            m = Match([12, 3740], [12, 3512], experimental=True, rules_version=version)
+            m = Match([NEUTRAL, 3740], [NEUTRAL, 3512], experimental=True, rules_version=version)
             b = m.battle
             before = b.snapshot(), b.rng.getstate()
             with self.assertRaises(ValueError):
@@ -512,7 +513,7 @@ class SimultaneousEntry(unittest.TestCase):
             self.assertEqual(m.steps, [])
 
     def test_order_survives_save_and_tampering_is_rejected(self):
-        m = Match([12, 3740], [4866, 3512], experimental=True)
+        m = Match([NEUTRAL, 3740], [4866, 3512], experimental=True)
         m.play('switch:1', 'switch:1', switch_first=0)
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/'double.json'
@@ -529,7 +530,7 @@ class SimultaneousEntry(unittest.TestCase):
         from io import StringIO
         from unittest.mock import patch
         from pvp.cli import play
-        m = Match([12, 3740], [12, 3512], limit=1, experimental=True)
+        m = Match([NEUTRAL, 3740], [NEUTRAL, 3512], limit=1, experimental=True)
         indices = [str(m.battle.actions(s).index('switch:1')+1) for s in (0, 1)]
         with patch('sys.stdin', StringIO('\n'.join([*indices, '1', '']))), redirect_stdout(StringIO()):
             play(m, False)
@@ -539,7 +540,7 @@ class SimultaneousEntry(unittest.TestCase):
 class HitVerdict(unittest.TestCase):
     def test_evasion_invalidates_attack_without_triggering_hit_effects(self):
         for version in (5, 6):
-            b = Battle([4950], [12], experimental=True, rules_version=version, audit=True)
+            b = Battle([4950], [NEUTRAL], experimental=True, rules_version=version, audit=True)
             u, v = b.front(0), b.front(1)
             v.give('闪避攻击', 1)
             before = v.hp
@@ -550,7 +551,7 @@ class HitVerdict(unittest.TestCase):
             self.assertEqual(u.pp[38566], 19)
 
     def test_sure_hit_bypasses_dodge_but_does_not_remove_attack_immunity(self):
-        b = Battle([4950], [12], experimental=True)
+        b = Battle([4950], [NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         v.give('闪避攻击', 1)
         v.give('免攻', 1)
@@ -564,7 +565,7 @@ class HitVerdict(unittest.TestCase):
 
     def test_accuracy_miss_remains_distinct_even_when_a_dodge_is_available(self):
         from dataclasses import replace
-        b = Battle([12], [12], experimental=True)
+        b = Battle([NEUTRAL], [NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         u.skills[10008] = replace(u.skills[10008], accuracy=0)
         v.temp['闪避'] = 1
@@ -573,7 +574,7 @@ class HitVerdict(unittest.TestCase):
 
     def test_1579_dodge_uses_state_at_use_and_respects_sure(self):
         for boosted, sure in ((False, False), (True, False), (False, True)):
-            b = Battle([12], [dict(uid=4355, soul=1579)], experimental=True)
+            b = Battle([NEUTRAL], [dict(uid=4355, soul=1579)], experimental=True)
             u, v = b.front(0), b.front(1)
             if boosted:
                 b.change(v, 1, ('spe',))
@@ -584,7 +585,7 @@ class HitVerdict(unittest.TestCase):
                              (not (boosted or sure), False, boosted or sure))
 
     def test_dodge_can_trigger_skill_invalid_compensation(self):
-        b = Battle([3291], [12], seed=4, experimental=True)
+        b = Battle([3291], [NEUTRAL], seed=4, experimental=True)
         u, v = b.front(0), b.front(1)
         v.give('闪避攻击', 1)
         c = b.execute(u, 30376, True)
@@ -595,7 +596,7 @@ class HitVerdict(unittest.TestCase):
 class ActionWindows(unittest.TestCase):
     def test_tao_waits_for_end_after_lianzhu_and_only_runs_once(self):
         for version in (5, 6):
-            b = Battle([4950], [dict(uid=12, panel={'hp': 1600}), dict(uid=3740, panel={'hp': 1600})],
+            b = Battle([4950], [dict(uid=NEUTRAL, panel={'hp': 1600}), dict(uid=3740, panel={'hp': 1600})],
                        experimental=True, audit=True, rules_version=version)
             b.teams[1][1].marks['连诛'] = 1
             b.step(38568, 20017)
@@ -608,7 +609,7 @@ class ActionWindows(unittest.TestCase):
             self.assertEqual(b.front(1).marks['讨'], 1)
 
     def test_rage_follows_main_action_without_a_second_pp_cost_or_second_gift(self):
-        b = Battle([3291], [dict(uid=12, panel={'hp': 1600})], experimental=True, audit=True)
+        b = Battle([3291], [dict(uid=NEUTRAL, panel={'hp': 1600})], experimental=True, audit=True)
         u = b.front(0)
         u.hp -= 250
         u.charges['怒概率'] = 1
@@ -620,7 +621,7 @@ class ActionWindows(unittest.TestCase):
         self.assertEqual((u.uses[30376], u.pp[30376], u.memory['星皇之怒']), (1, before-1, 1))
 
     def test_405_blocks_all_recovery_during_own_action_only(self):
-        b = Battle([12], [12], experimental=True)
+        b = Battle([NEUTRAL], [NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         u.hp -= 100
         u.give('禁疗', 1)
@@ -633,7 +634,7 @@ class ActionWindows(unittest.TestCase):
         b.action_end(v)
 
     def test_gift_is_after_the_action_even_with_skill_healing_sealed(self):
-        b = Battle([dict(uid=12, panel={'hp': 800}), 3291], [12], experimental=True)
+        b = Battle([dict(uid=NEUTRAL, panel={'hp': 800}), 3291], [NEUTRAL], experimental=True)
         u = b.front(0)
         u.hp = 300
         u.give('禁疗', 1)
@@ -645,7 +646,7 @@ class TurnBoundary(unittest.TestCase):
     def test_one_turn_defense_expires_before_after_turn_but_two_turns_remain(self):
         # 330 precedes 329. The final tick of 22 still occurs after expiry.
         for version, duration, hp in ((5, 1, 800), (6, 1, 700), (6, 2, 800)):
-            b = Battle([dict(uid=12, panel={'hp': 800})], [12],
+            b = Battle([dict(uid=NEUTRAL, panel={'hp': 800})], [NEUTRAL],
                        experimental=True, rules_version=version)
             u = b.front(0)
             u.status['烈焰诅咒'] = 2
@@ -655,7 +656,7 @@ class TurnBoundary(unittest.TestCase):
             self.assertNotIn('烈焰诅咒', u.status)
 
     def test_next_effect_not_activated_early_and_remaining_time_debits_once(self):
-        b = Battle([12], [12], experimental=True)
+        b = Battle([NEUTRAL], [NEUTRAL], experimental=True)
         u = b.front(0)
         u.give('先制', 2, 3)
         u.give('免百分比', 1, later=True)
@@ -677,7 +678,7 @@ class TurnBoundary(unittest.TestCase):
     def test_point_priority_applies_at_the_same_boundary_only(self):
         # 338 changes simultaneous end effects independently of 339/340.
         for bonus, first in ((0, 0), (2, 1)):
-            b = Battle([12], [12], experimental=True, audit=True, host=0)
+            b = Battle([NEUTRAL], [NEUTRAL], experimental=True, audit=True, host=0)
             a, d = b.front(0), b.front(1)
             b.initiative = (1, 0)
             d.give('时点先制', 1, bonus, removable=False)
@@ -694,7 +695,7 @@ class TurnBoundary(unittest.TestCase):
 class DefeatWindows(unittest.TestCase):
     @staticmethod
     def duel(uid, version=6):
-        b = Battle([uid], [{'uid': 12, 'panel': {'hp': 1}}, 4364],
+        b = Battle([uid], [{'uid': NEUTRAL, 'panel': {'hp': 1}}, 4364],
                    experimental=True, rules_version=version, audit=True)
         u = b.front(0)
         u.hp -= 300
@@ -771,7 +772,7 @@ class FieldWindows(unittest.TestCase):
                     self.assertNotIn('后继吸取分母', b.party[0])
 
     def test_distinct_windows_bind_both_slots_before_any_entry(self):
-        b = Battle([12, 3550, 3432], [4766, 3711, 3586], experimental=True, audit=True)
+        b = Battle([NEUTRAL, 3550, 3432], [4766, 3711, 3586], experimental=True, audit=True)
         b.step('switch:1', 'switch:1', switch_first=0)
         hooks = [(t['phase'], t['uid']) for t in b.timeline if t.get('hook') == 'enter']
         self.assertEqual(hooks, [('出战时', 3711), ('出战后', 3550)])
@@ -883,7 +884,7 @@ class ActiveTurnStart(unittest.TestCase):
 class OperationBoundaries(unittest.TestCase):
     def test_399_exiles_the_next_voluntary_choice_only(self):
         # The seal is created at start, after this turn's player choices.
-        b = Battle([3986, 4766], [12, 2724, 4766, 3586], experimental=True, seed=3)
+        b = Battle([3986, 4766], [NEUTRAL, 2724, 4766, 3586], experimental=True, seed=3)
         self.assertEqual(sum(isinstance(x, str) for x in b.actions(1)), 3)
         b.step(b.actions(0)[0], 'switch:3')
         eligible = [f'switch:{i}' for i in b.choices(1)]
@@ -895,7 +896,7 @@ class OperationBoundaries(unittest.TestCase):
         self.assertTrue(excluded.issubset(b.actions(1)))
 
     def test_1806_transfers_after_leaving_and_before_arrival(self):
-        b = Battle([4600, 4766], [12, 3586], experimental=True, audit=True)
+        b = Battle([4600, 4766], [NEUTRAL, 3586], experimental=True, audit=True)
         u, incoming = b.teams[0]
         incoming.memory['未来链接'] = 3
         u.hp = 120
@@ -1044,7 +1045,7 @@ class RingTurnTests(unittest.TestCase):
         for version in (5, 6):
             with self.subTest(version=version):
                 b = Battle([dict(uid=4258, soul=1482, panel={'hp': 1800, 'spe': 900})],
-                           [dict(uid=12, panel={'hp': 3000, 'spe': 20})],
+                           [dict(uid=NEUTRAL, panel={'hp': 3000, 'spe': 20})],
                            rules_version=version, experimental=True, audit=True)
                 b.step(27680, 10039)
                 report = b.ledger.report(b)
@@ -1058,7 +1059,7 @@ class RingTurnTests(unittest.TestCase):
 
     def test_140_large_loss_reduces_next_actual_priority(self):
         b = Battle([dict(uid=4258, soul=1482, panel={'hp': 3000, 'def': 100})],
-                   [dict(uid=12, panel={'hp': 3000, 'atk': 1500})],
+                   [dict(uid=NEUTRAL, panel={'hp': 3000, 'atk': 1500})],
                    experimental=True, audit=True, seed=2)
         u, v = b.front(0), b.front(1)
         before = b.priority(1, 10008)
@@ -1770,7 +1771,7 @@ class HeroesGlory(unittest.TestCase):
                 with self.subTest(side=side, slot=slot):
                     team = [2987, 3022, 4677, 5000, 3740]
                     team.insert(slot, 4800)
-                    left, right = (team, [12]) if side == 0 else ([12], team)
+                    left, right = (team, [NEUTRAL]) if side == 0 else ([NEUTRAL], team)
                     b = Battle(left, right, experimental=True, audit=True)
                     u = b.teams[side][slot]
                     self.assertEqual(u.memory['英雄之耀'], 5)
@@ -1785,7 +1786,7 @@ class HeroesGlory(unittest.TestCase):
                     self.assertFalse(any(r['residual'] for r in report['net']))
 
     def test_gain_once_and_no_healing_on_return(self):
-        m = Match([4800, 2724], [12, 2987], experimental=True)
+        m = Match([4800, 2724], [NEUTRAL, 2987], experimental=True)
         u = m.battle.front(0)
         self.assertEqual((u.hp, u.maxhp), (454, 454))
         u.hp -= 37
@@ -1800,7 +1801,7 @@ class HeroesGlory(unittest.TestCase):
                                         ([4946], 204, None, 800)):
             with self.subTest(allies=allies, spa=spa):
                 panel = dict(hp=800, atk=100, spa=spa)
-                b = Battle([dict(uid=4800, panel=panel), *allies], [12], experimental=True, audit=True)
+                b = Battle([dict(uid=4800, panel=panel), *allies], [NEUTRAL], experimental=True, audit=True)
                 u = b.front(0)
                 self.assertEqual(u.memory.get('英雄之耀'), layers)
                 self.assertEqual((u.hp, u.maxhp, panel['hp']), (cap, cap, 800))
@@ -1810,7 +1811,7 @@ class HeroesGlory(unittest.TestCase):
     def test_version_six_replays_keep_the_old_panel(self):
         for rules, cap in ((5, 441), (6, 441), (7, 454)):
             with self.subTest(rules=rules):
-                m = Match([4800, 2724], [12, 2987], experimental=True, rules_version=rules)
+                m = Match([4800, 2724], [NEUTRAL, 2987], experimental=True, rules_version=rules)
                 m.play('switch:1', 'switch:1')
                 with tempfile.TemporaryDirectory() as d:
                     p = Path(d) / 'replay.json'
@@ -1826,7 +1827,7 @@ class Turbulence(unittest.TestCase):
     @staticmethod
     def match(*, rules=None, traits=(), opposing=(), first=(), gone=False):
         who = dict(uid=4797, panel=dict(hp=3000), traits=list(traits))
-        lead = dict(uid=12, panel=dict(hp=4000), traits=list(first))
+        lead = dict(uid=NEUTRAL, panel=dict(hp=4000), traits=list(first))
         reserve = dict(uid=4468, traits=list(opposing))
         opts = dict(rules_version=rules) if rules else {}
         b = Battle([who, 3432], [lead, reserve], experimental=True, audit=True, **opts)
@@ -1887,7 +1888,7 @@ class Turbulence(unittest.TestCase):
             self.assertEqual(v.pp, {m: n-int(rolls[2]) for m, n in old.items()})
 
     def test_switch_in_immediately_uses_energy_and_opposing_bench_trait(self):
-        b = Battle([12, dict(uid=4797, traits=['回神'])],
+        b = Battle([NEUTRAL, dict(uid=4797, traits=['回神'])],
                    [dict(uid=4468, traits=['回神']), dict(uid=2724, panel=dict(hp=800))],
                    experimental=True)
         cap = b.teams[0][1].maxhp

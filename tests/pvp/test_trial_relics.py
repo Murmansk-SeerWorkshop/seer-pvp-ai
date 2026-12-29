@@ -5,11 +5,12 @@ from pvp import Battle, trial_effects
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 class Remains(unittest.TestCase):
     def test_one_initial_summon_even_for_reserves_and_no_playable_slot(self):
-        b = Battle([12, 3847], [12], experimental=True)
+        b = Battle([NEUTRAL, 3847], [NEUTRAL], experimental=True)
         u = b.teams[0][1]
         self.assertTrue(supported(38455, 2526))
         self.assertFalse(supported(38455, 2526, 10))
@@ -25,7 +26,7 @@ class Remains(unittest.TestCase):
         self.assertEqual(b.winner, 1)
 
     def test_arrival_converts_only_one_legal_dead_bench(self):
-        b = Battle([12, 3847, 3711], [12, 3711], experimental=True)
+        b = Battle([NEUTRAL, 3847, 3711], [NEUTRAL, 3711], experimental=True)
         u = b.teams[0][1]
         for p in (b.teams[0][2], b.teams[1][1]):
             p.hp, p.out = 0, True
@@ -35,7 +36,7 @@ class Remains(unittest.TestCase):
         self.assertEqual(b.fallen(0) + b.fallen(1), 3)
 
     def test_immune_dual_element_schedules_four_actions_and_switch_clears(self):
-        b = Battle([3847, 12], [dict(uid=4604, panel={'hp': 9999})], experimental=True)
+        b = Battle([3847, NEUTRAL], [dict(uid=4604, panel={'hp': 9999})], experimental=True)
         u, v = b.front(0), b.front(1)
         v.give('免异常', 6)
         self.assertTrue(supported(29011, 2284))

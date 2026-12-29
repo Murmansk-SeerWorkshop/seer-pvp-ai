@@ -7,6 +7,7 @@ from pvp.state import Cast
 from pvp.soul_group_c_early import _ghost
 from tests.pvp.test_trial_locks import duel
 from tests.pvp.test_december_effects import fixture, supported
+from tests.pvp import NEUTRAL
 
 
 class Scope(unittest.TestCase):
@@ -111,7 +112,7 @@ class Clock(unittest.TestCase):
         self.assertEqual(u.stages['spa'], 2)
 
     def test_next_ko_sends_pairs_to_replacement(self):
-        b = Battle([3407], [2724, 12], experimental=True)
+        b = Battle([3407], [2724, NEUTRAL], experimental=True)
         u, v = b.front(0), b.front(1)
         u.charges.update({'九劫之痕': 2, '百炼之炎': 2})
         c = Cast(u, v, u.skills[38409], True)

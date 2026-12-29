@@ -1,4 +1,4 @@
-"""Export the public rule-13 roster for the offline C++ referee."""
+"""Export the pinned public roster for the offline C++ referee."""
 from __future__ import annotations
 
 import argparse
@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from pvp import catalog, state, terms
 
-CATALOG = "fda9e6088c9bee407f2030c9818eff18b2a23197bfc032fe526ea3f1854f0964"
-LEARNSET = "17485ae6ba6608112af1be2adecd1fda4c94a0ee7e0fd7697d6013e8a5291782"
+CATALOG = "e843ab70ce556ebe3ff1b1f467c7a3d2a866944e90823adcca54c86869409b67"
+LEARNSET = "ba6d41bd69fa8f22155e4bf632271d828bc37389ab879a3a1a198324bc25ce90"
 
 
 def defaults() -> bytes:
@@ -76,8 +76,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--seerapi", type=Path, help="export optional diagnostic inputs instead")
     args = parser.parse_args()
-    if state.CURRENT_RULES != 13 or len(catalog.data(experimental=True)) != 242:
-        raise SystemExit("expected rule 13 and the 242-species catalog")
+    if state.CURRENT_RULES not in (13, 14) or len(catalog.data(experimental=True)) != 241:
+        raise SystemExit("expected Python rule 13 or 14 and the 241-species catalog")
     if args.seerapi:
         data, expected = learnset(args.seerapi.resolve(strict=True)), LEARNSET
     else:
@@ -88,4 +88,4 @@ if __name__ == "__main__":
         raise SystemExit("existing output differs, use a fresh build directory")
     if not args.output.exists():
         args.output.write_bytes(data)
-    print(f"242 roster entries, SHA-256 {expected}")
+    print(f"241 roster entries, SHA-256 {expected}")

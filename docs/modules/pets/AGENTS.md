@@ -17,4 +17,4 @@
 
 ## 验收
 
-每个新增效果至少覆盖触发、条件不满足和一种边界交互。变更试验覆盖时用检查脚本输出的 Python 执行 `-B -m tools.audit_trial` 核对 242 只。原双榜有变化时，另执行 `-B -m tools.audit_trial --ranked120 --output pvp/双榜120覆盖.md` 并核对差异。运行 `./tools/check_module.ps1`，报告覆盖变化和仍会跳过的效果。提交后推送到 `origin/codex/pets`。
+每个新增效果至少覆盖触发、条件不满足和一种边界交互。变更试验覆盖时用检查脚本输出的 Python 执行 `-B -m tools.audit_trial` 核对 241 只。原双榜有变化时，另执行 `-B -m tools.audit_trial --ranked120 --output pvp/双榜120覆盖.md` 并核对差异。运行 `./tools/check_module.ps1`，报告覆盖变化和仍会跳过的效果。提交后推送到 `origin/codex/pets`。

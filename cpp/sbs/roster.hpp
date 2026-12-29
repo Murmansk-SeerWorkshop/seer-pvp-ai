@@ -32,9 +32,7 @@ class Roster {
             msg.chosen_skills_id[4] = 31391;
         }
         auto pet = PetFactory::create_pet(msg);
-        const bool bare = no_soul(msg.pet_id);
-        require(pet.id == msg.pet_id && (bare ? row.at("eid").is_null()
-                                               : row.at("eid") == pet.soulMark.id),
+        require(pet.id == msg.pet_id && row.at("eid") == pet.soulMark.id,
                 "soul EID differs");
         plugins.verify(pet);
         for (int slot = 0; slot < slots; ++slot) {
@@ -62,9 +60,9 @@ class Roster {
 public:
     explicit Roster(const fs::path& path) {
         std::ifstream input(path, std::ios::binary);
-        const auto rows = Json::parse(pinned_input(input, 140343,
-            "fda9e6088c9bee407f2030c9818eff18b2a23197bfc032fe526ea3f1854f0964"));
-        require(rows.is_array() && rows.size() == 242, "unexpected catalog");
+        const auto rows = Json::parse(pinned_input(input, 139996,
+            "e843ab70ce556ebe3ff1b1f467c7a3d2a866944e90823adcca54c86869409b67"));
+        require(rows.is_array() && rows.size() == 241, "unexpected catalog");
         const Registries plugins;
         for (const auto& row : rows) {
             const int id = row.at("id").get<int>();

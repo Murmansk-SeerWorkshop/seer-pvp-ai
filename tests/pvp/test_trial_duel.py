@@ -4,11 +4,12 @@ import unittest
 
 from pvp import Battle
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
-def game(other=12, *, version=11):
+def game(other=NEUTRAL, *, version=11):
     return Battle(
-        [4911, 12],
+        [4911, NEUTRAL],
         [dict(uid=other, panel={'hp': 1600}), 2724],
         seed=102,
         experimental=True,
@@ -33,7 +34,7 @@ class KnightDuel(unittest.TestCase):
         self.assertFalse(u.charges['决斗待转招'])
 
     def test_no_fifth_or_locked_fifth_suppresses_use_without_pp_loss(self):
-        for who in (12, 4871):
+        for who in (NEUTRAL, 4871):
             b = game(who)
             v = b.front(1)
             before = dict(v.pp)
@@ -67,7 +68,7 @@ class KnightDuel(unittest.TestCase):
             self.assertIsNotNone(b.execute(v, 10008, True))
 
     def test_double_switch_targets_only_new_opponent(self):
-        b = Battle([12, 4911], [12, 2724], experimental=True, audit=True, seed=0)
+        b = Battle([NEUTRAL, 4911], [NEUTRAL, 2724], experimental=True, audit=True, seed=0)
         old = b.front(1)
         b.step('switch:1', 'switch:1')
         self.assertFalse(old.charges['骑士决斗'] or old.memory['骑士落败'])

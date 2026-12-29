@@ -3,6 +3,7 @@
 Data provenance, rounding and scope are documented in pvp/README.md.
 """
 from dataclasses import dataclass
+from enum import IntEnum
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -161,7 +162,15 @@ def apply_panels(row, table):
                      effect_ids=[k for k, _ in references()['skills'][key]])
 
 
+class _ArchivedId(IntEnum):
+    """Only assigned when restoring a trial recorded before this pet left the pool."""
+    BIRD = 12
+
+
 def profile(uid, *, experimental=False):
+    if experimental and uid is _ArchivedId.BIRD:
+        from .trial import _archived_bird
+        return _archived_bird()
     rows = data(experimental=True) if experimental else data()
     if uid not in rows:
         raise ValueError(f'当前规则还未收录编号 {uid}。')
@@ -213,7 +222,8 @@ class Skill:
     fifth: bool
 
 
-@lru_cache(None)
+# Keep a historical ID out of the cache for normal integer lookups.
+@lru_cache(None, typed=True)
 def skill(uid, sid, *, experimental=False):
     owner = profile(uid, experimental=experimental)
     for row in owner['skills']:

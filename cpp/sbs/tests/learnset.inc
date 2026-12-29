@@ -4,7 +4,7 @@
 // that cannot be equipped together. A legal cast is not evidence of accuracy.
 namespace learnset {
 using Key = std::array<int,3>;
-constexpr char digest[] = "17485ae6ba6608112af1be2adecd1fda4c94a0ee7e0fd7697d6013e8a5291782";
+constexpr char digest[] = "ba6d41bd69fa8f22155e4bf632271d828bc37389ab879a3a1a198324bc25ce90";
 
 // Equip the actual common trait before entry so 2569 has a legal target.
 void instant_kill_trait(ElfPet& p) {
@@ -16,8 +16,8 @@ void instant_kill_trait(ElfPet& p) {
 
 int sweep(const Roster& pool,const fs::path& manifest) {
     std::ifstream input(manifest,std::ios::binary);
-    const auto rows=Json::parse(pinned_input(input,1443730,digest));
-    require(rows.size()==242 && pool.report().at("eligible").size()==242, "not the current union");
+    const auto rows=Json::parse(pinned_input(input,1441768,digest));
+    require(rows.size()==241 && pool.report().at("eligible").size()==241, "not the current union");
     auto& repo=official_data::OfficialDataStore::instance().repository();
     std::set<Key> requested,cast,hit;
     std::set<std::pair<int,int>> moves,icons,used_moves,used_marks;
@@ -25,12 +25,9 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     Json errors=Json::array();
     for (const auto& unit: rows) {
         const int uid=unit.at("id");
-        auto marks=unit.at("souls");
+        const auto& marks=unit.at("souls");
         auto records=repo.load_soul_mark_displays_by_monster(uid);
-        if (marks.empty()) {
-            require(uid==12,"missing mark");
-            marks.push_back({{"id",0},{"eid",0}});
-        }
+        require(!marks.empty(),"missing mark");
         for (const auto& mark: marks) {
             const int icon=mark.at("id"), eid=mark.at("eid");
             const auto record=std::ranges::find_if(records,[&](const auto& x){return x.icon_id==icon;});
@@ -53,7 +50,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
                     ++runs;
                     try {
                         int slot=row.at("fifth") == true ? 4 : 0;
-                        Trial b(pool,uid,12,12,seed,[&](ElfPet& p) {
+                        Trial b(pool,uid,neutral_id,neutral_id,seed,[&](ElfPet& p) {
                             if (icon && (p.soulMark.id!=eid || p.soulMark.args.owned_int_args!=record->args)) {
                                 p.soulMark=SoulMark(eid,"previous","",EffectArgs(record->args));
                                 p.soulMark.kind_tags=record->kind_tags;
@@ -127,7 +124,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
             }
         }
     }
-    require(requested.size()==6074 && moves.size()==4754 && icons.size()==301, "incomplete cross-product");
+    require(requested.size()==6061 && moves.size()==4741 && icons.size()==301, "incomplete cross-product");
     std::vector<Key> skipped, missed;
     std::ranges::set_difference(requested,cast,std::back_inserter(skipped));
     std::ranges::set_difference(cast,hit,std::back_inserter(missed));
@@ -141,7 +138,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     // actually fire. The other two are explicit carried-only attacks.
     const std::vector<Key> zero_accuracy = {{4364,1588,35847}, {4364,2080,35847}};
     return errors.empty() && unavailable==0 && skipped==zero_pp && missed==zero_accuracy &&
-        used_moves.size()==4752 &&
+        used_moves.size()==4739 &&
         used_marks.size()==301 ? 0 : 1;
 }
 }  // namespace learnset

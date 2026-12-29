@@ -499,7 +499,7 @@ std::array<Skills, 5> PetFactory::create_skills_for_pet(
     }
     // A missing fifth is only a real slot on the *storage* side. It must
     // never become an action, even on an ignore-PP turn.
-    const bool four = monster.id == 12 || monster.id == 2724;
+    const bool four = monster.id == 2724;
     if (four && (!effective.hidden_moves.empty() || chosen_skill_ids[4] != 0))
         throw std::runtime_error("unexpected fifth move for four-slot species");
 

@@ -19,6 +19,9 @@ class PublicBoundary(unittest.TestCase):
         for name in ('cpp/other.cpp', 'cpp/sbs/extra.md', 'cpp/sbs/engine/extra.cpp',
                      'cpp/sbs/model.cpp', 'cpp/sbs/tests/capture.json', 'cpp/sbs/engine.dll',
                      'native/sbs/worker.cpp', 'cpp/sbs/engine/../session.hpp',
+                     'cpp/sbs/engine/include/entities/selfplay_medicines.h',
+                     'cpp/sbs/engine/include/server/output_json.h',
+                     'cpp/sbs/engine/src/server/main.cpp',
                      'cpp/sbs/database.sqlite', 'cpp/sbs/SESSION.HPP', 'src/battle.cpp'):
             with self.subTest(path=name), self.assertRaises(guard.Blocked):
                 guard.validate_name(name)
@@ -117,21 +120,49 @@ class GitObjects(unittest.TestCase):
         self.git('rm', '--cached', '--', next(iter(guard.MEDIA)), 'LICENSE')
         self.check('pre-commit')
 
+    def test_only_generated_html_is_excluded_from_language_stats(self):
+        attrs = self.script.parents[1] / '.gitattributes'
+        self.put('.gitattributes', attrs.read_bytes())
+        reports = ['data/roster/ranked120/双榜资料核对.html',
+                   'replays/逐回合核对.html', 'replays/demo/校对.html']
+        sources = ['replays/extractor/review.html', 'liveboard/web/index.html',
+                   'replays/other.html', 'cpp/sbs/engine/src/fsm/battleFsm.cpp']
+        entries = self.git('check-attr', '-z', '--cached', 'linguist-generated',
+                           '--', *reports, *sources).rstrip('\0').split('\0')
+        self.assertEqual(entries[::3], reports + sources)
+        self.assertEqual(entries[2::3], ['true'] * len(reports) + ['unspecified'] * len(sources))
+
     def test_cpp_set_and_content_checked_even_when_a_blob_has_an_alias(self):
         # A shared blob can appear in documentation before it becomes a C++ header.
         # Every file in the C++ module must pass the stricter dependency checks.
-        for path in guard.SBS:
+        # Stage the audited engine, never a checkout's local build tree.
+        base = self.script.parents[1]
+        lock = 'cpp/sbs/upstream.sha256'
+        names = {line.split('  ')[1] for line in (base / lock).read_text('ascii').splitlines()}
+        for path in guard.SBS | {lock} | {'cpp/sbs/engine/' + name for name in names}:
             target = self.dir / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(b'// public test fixture\n')
+            shutil.copyfile(base / path, target)
         self.git('add', '--', 'cpp/sbs')
         self.check('pre-commit', ok=True)
+        self.put(lock, (base / lock).read_bytes() + b'0  src/server/main.cpp\n')
+        (self.dir / lock).write_bytes((base / lock).read_bytes())
+        self.check('pre-commit')
+        self.git('add', '--', lock)
+        source = 'cpp/sbs/engine/src/effects/display_registry.cpp'
+        self.git('rm', '--cached', '--', source)
+        self.check('pre-commit')
+        self.git('add', '--', source)
+        self.check('pre-commit', ok=True)
+        self.put(source, b'// replacement without notice\n')
+        self.check('pre-commit')
+        self.put(source, (base / source).read_bytes())
         self.git('rm', '--cached', '--', 'cpp/sbs/NOTICE.txt')
         self.check('pre-commit')
         self.git('add', '--', 'cpp/sbs/NOTICE.txt')
-        raw = b'#include <tor' + b'ch/script.h>\n'
+        raw = b'// Modified by AstraSeer for testing.\n#include <tor' + b'ch/script.h>\n'
         self.put('z.txt', raw)
-        self.put('cpp/sbs/session.hpp', raw)
+        self.put(source, raw)
         self.check('pre-commit')
 
     def test_ref_and_destination_rules(self):

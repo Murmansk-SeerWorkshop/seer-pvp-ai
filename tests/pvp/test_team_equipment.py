@@ -7,13 +7,14 @@ import unittest
 from pvp.engine import Battle
 from pvp.session import Match
 from pvp.state import Cast
+from tests.pvp import NEUTRAL
 
 
 def gear(suit=0, title=0, other=0):
     return [dict(suit=suit, title=title), dict(suit=other)]
 
 
-def unit(uid=12, hp=1000, **kwargs):
+def unit(uid=NEUTRAL, hp=1000, **kwargs):
     return dict(uid=uid, panel=dict(atk=300, spa=300, **{'def': 250}, spd=250, spe=310, hp=hp), **kwargs)
 
 
@@ -123,6 +124,23 @@ class GroupTiming(unittest.TestCase):
             self.assertEqual(u.hp, 1000 if version == 12 else 0)
             self.assertEqual(u.out, version == 13)
 
+    def test_retiring_the_reserve_accounts_for_hp_without_damage(self):
+        from pvp.ledger import Ledger
+        for side in (0, 1):
+            teams = [[unit(4950)], [unit(2987)]]
+            b = Battle(*teams[::1 if not side else -1], experimental=True, audit=True)
+            u = b.front(side)
+            u.hp, u.reserve.hp = 1, 501
+            key = u.reserve.role
+            u.status['沉默'] = b.turn + 2
+            b.ledger = Ledger(b)
+            b.end_phase()
+            b.resolve_ko()
+            report = b.ledger.report(b)
+            row, = (r for r in report['net'] if r['role'] == key and r['side'] == side)
+            self.assertEqual((row['net_loss'], row['residual'], row.get('retired_hp')), (501, 0, 501))
+            self.assertFalse(any(e['target']['role'] == key for e in report['events']))
+
     def test_action_ko_keeps_handoff_and_shared_slot(self):
         b = Battle([unit(4950)], [unit()], experimental=True)
         u = b.front(0)
@@ -171,7 +189,7 @@ class GroupTiming(unittest.TestCase):
 
 class Opening(unittest.TestCase):
     def test_pact_on_bench_is_once_and_bypasses_attack_shield(self):
-        b = Battle([12, unit(4373), 4712], [unit()], experimental=True)
+        b = Battle([NEUTRAL, unit(4373), 4712], [unit()], experimental=True)
         p = b.teams[0][1]
         self.assertEqual((p.base['def'], p.base['spe'], p.maxhp, p.hp), (320, 380, 1070, 1070))
         b.switch(0, 1)
@@ -187,7 +205,7 @@ class Opening(unittest.TestCase):
 
     def test_pact_requires_the_correct_owner_and_version(self):
         for left, right, version in (([unit(4373)], [4712], 13),
-                                     ([unit(4373), 4712], [12], 12)):
+                                     ([unit(4373), 4712], [NEUTRAL], 12)):
             b = Battle(left, right, experimental=True, rules_version=version)
             self.assertEqual(b.front(0).maxhp, 1000)
             self.assertEqual(b.front(0).base['spa'], 300)
@@ -205,11 +223,11 @@ class Opening(unittest.TestCase):
         for payload in ([], [{}, {}, {}], [{}, None], [dict(suit=True), {}],
                         gear(448), gear(title=-1), [dict(suits=447), {}], gear(title='494')):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
-                Battle([12], [12], experimental=True, equipment=payload)
+                Battle([NEUTRAL], [NEUTRAL], experimental=True, equipment=payload)
         with self.assertRaises(ValueError):
-            Battle([12], [12], experimental=True, equipment=gear(447), rules_version=12)
+            Battle([NEUTRAL], [NEUTRAL], experimental=True, equipment=gear(447), rules_version=12)
         with self.assertRaises(ValueError):
-            Battle([dict(uid=12, equipment=447)], [12], experimental=True)
+            Battle([dict(uid=NEUTRAL, equipment=447)], [NEUTRAL], experimental=True)
 
     def test_same_seed_replays_and_caller_cannot_mutate_team(self):
         e = gear(462, 572, 447)
@@ -419,7 +437,7 @@ class OpeningLimits(unittest.TestCase):
 
     def test_dragon_stat_exchange_does_not_heal_or_erase_a_wound(self):
         for version, expected in ((12, 300), (13, 432)):
-            b = Battle([12, unit(4921)], [unit(hp=662)], experimental=True,
+            b = Battle([NEUTRAL, unit(4921)], [unit(hp=662)], experimental=True,
                        rules_version=version, audit=True)
             v = b.front(1)
             b.set_hp(v, 300, '测试')
@@ -430,7 +448,7 @@ class OpeningLimits(unittest.TestCase):
             self.assertTrue(all(x["residual"] == 0 for x in b.ledger.report(b)["net"]))
 
     def test_dragon_small_stat_is_clamped_and_equal_caps_do_not_trigger(self):
-        b = Battle([unit(4921)], [dict(uid=12, panel={"hp": 600, "spa": 83})], experimental=True)
+        b = Battle([unit(4921)], [dict(uid=NEUTRAL, panel={"hp": 600, "spa": 83})], experimental=True)
         v = b.front(1)
         self.assertEqual((v.base['spa'], v.maxhp, v.hp), (1, 720, 720))
         same = Battle([unit(4921)], [unit(hp=800)], experimental=True)
@@ -440,7 +458,7 @@ class OpeningLimits(unittest.TestCase):
     def dragon(self, **kwargs):
         config = unit(4921, resist={'麻痹': 5, '烧伤': 5, '害怕': 5, '睡眠': 5},
                       resist_slots=[['麻痹', '烧伤'], ['害怕'], ['睡眠']])
-        b = Battle([config, 12], [unit()], experimental=True, audit=True, seed=7, **kwargs)
+        b = Battle([config, NEUTRAL], [unit()], experimental=True, audit=True, seed=7, **kwargs)
         return b, b.front(0), b.front(1)
 
     def test_dragon_uses_explicit_slots_only_on_actual_new_status(self):
@@ -449,7 +467,7 @@ class OpeningLimits(unittest.TestCase):
         for slots in ([['麻痹']], [['烧伤'], ['烧伤'], []], [['暴击'], [], []], [['中毒'], [], []]):
             with self.subTest(slots=slots), self.assertRaises(ValueError):
                 Battle([unit(4921, resist={'烧伤': 5, '暴击': 35}, resist_slots=slots)],
-                       [12], experimental=True)
+                       [NEUTRAL], experimental=True)
         b, u, v = self.dragon()
         b.pp(u, -3)
         self.assertTrue(b.inflict(v, u, '烧伤', 2))

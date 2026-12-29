@@ -6,12 +6,13 @@ from unittest.mock import patch
 from pvp import Battle, attack_rules, trial_effects
 from pvp.state import Cast
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 def duel(atk=300, spa=200, *, version=11, iv=31):
     b = Battle(
         [dict(uid=4677, iv=iv, panel={'atk': atk, 'spa': spa, 'hp': 1000}), 2724],
-        [dict(uid=12, panel={'hp': 3000})],
+        [dict(uid=NEUTRAL, panel={'hp': 3000})],
         seed=11,
         experimental=True,
         rules_version=version,
@@ -56,7 +57,7 @@ class Clock(unittest.TestCase):
         ]:
             b, u, v = duel(iv=iv)
             self.assertEqual(b.effective_move(u, 28810).power, base)
-            b = Battle([dict(uid=3896, iv=iv)], [12], seed=1, experimental=True)
+            b = Battle([dict(uid=3896, iv=iv)], [NEUTRAL], seed=1, experimental=True)
             u = b.front(0)
             c = Cast(u, b.front(1), u.skills[33463], True)
             trial_effects.prepare(b, c)
@@ -148,7 +149,7 @@ class Clock(unittest.TestCase):
         for returning, boost in [(0, 45), (1, 90)]:
             b = Battle(
                 [{'uid': 4677, 'moves': [37512, 37515, 37513, 37514, 28810]}],
-                [dict(uid=12, panel={'hp': 1500})],
+                [dict(uid=NEUTRAL, panel={'hp': 1500})],
                 seed=8,
                 experimental=True,
             )

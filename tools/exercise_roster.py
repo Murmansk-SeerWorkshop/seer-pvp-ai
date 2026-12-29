@@ -16,15 +16,14 @@ from .seerapi_snapshot import COMMANDS, TARGET, triggered_effects
 
 # Representative cases, including the four-slot pet, gated fifth, zero PP,
 # multiple souls, missing clauses and the non-conflicting copy of 混色.
-SMOKE = {(12, 10001), (3665, 32300), (2724, 23975), (4500, 28328), (3711, 38319), (4358, 38358),
+SMOKE = {(2987, 19100), (3665, 32300), (2724, 23975), (4500, 28328), (3711, 38319), (4358, 38358),
          (4950, 38568), (3896, 26810), (4861, 38237), (4861, 29242)}
 FLAGS = ('entered', 'legal', 'executed', 'successful', 'invalid', 'blocked', 'prevented', 'all_skipped',
          'missed', 'hit_muted', 'bypass', 'replay_ok')
 
 
 def _souls(pet):
-    # One actual no-soul build. None is not counted as a soul in the report.
-    return [s['id'] for s in pet['souls']] or [None]
+    return [s['id'] for s in pet['souls']]
 
 
 VIEWS = ('all', 'ranked120', 'legacy165', 'december', 'added')

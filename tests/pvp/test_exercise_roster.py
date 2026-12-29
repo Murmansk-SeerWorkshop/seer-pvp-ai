@@ -39,7 +39,7 @@ class RosterExercise(TestCase):
         trial = data(experimental=True)
         all_cases = ex.combinations()
         defaults = ex.combinations(default_only=True)
-        self.assertEqual((len(all_cases), len(defaults)), (6074, 4754))
+        self.assertEqual((len(all_cases), len(defaults)), (6061, 4741))
         self.assertEqual(set(all_cases), {(uid, s, m['id']) for uid, p in trial.items()
                                          for s in ([m['id'] for m in p['souls']] or [None]) for m in p['skills']})
         self.assertEqual(set(defaults), {(uid, p['souls'][-1]['id'] if p['souls'] else None, m['id'])
@@ -47,7 +47,7 @@ class RosterExercise(TestCase):
         self.assertIn((4861, 2046, 38237), all_cases)
         self.assertNotIn((4861, 2046, 38236), all_cases)  # Conflicting source titles.
         self.assertEqual(ex.probe(4861, 2046, 38236, 10390)['failure']['stage'], 'setup')
-        self.assertEqual((len(data()), len(trial)), (24, 242))
+        self.assertEqual((len(data()), len(trial)), (24, 241))
         self.assertNotIn(2724, data())
 
     def test_unlock_uses_two_real_setup_steps_in_a_trial_replay(self):
@@ -186,7 +186,7 @@ class RosterExercise(TestCase):
         new = ex.roster_ids('added')
         december = ex.roster_ids('december')
         ranked = ex.roster_ids('ranked120')
-        self.assertEqual([len(ids) for ids in (old, new, december, ranked)], [165, 77, 222, 120])
+        self.assertEqual([len(ids) for ids in (old, new, december, ranked)], [164, 77, 222, 120])
         self.assertEqual(december - old, new)
         self.assertEqual(ex.roster_ids('all'), old | new)
         self.assertEqual(sum(u in ranked for u, _, _ in ex.combinations(default_only=True)), 2386)
@@ -206,7 +206,7 @@ class RosterExercise(TestCase):
         result = json.loads(out.getvalue())
         counts, probes = result['catalog'], result['probes']
         self.assertEqual([counts[k] for k in ('pets', 'skills', 'souls', 'pairs', 'combinations')],
-                         [242, 3668, 301, 4754, 6074])
+                         [241, 3668, 301, 4741, 6061])
         self.assertGreater(probes['executed'], 0)
         self.assertEqual(probes['cases'], 2 * result['selected']['combinations'])
         self.assertLess(probes['cases'], 2 * counts['combinations'])

@@ -1,6 +1,6 @@
 """Isolated deterministic turn resolver for the roster-based text simulator."""
 import random
-from .catalog import base_damage, scaled
+from .catalog import _ArchivedId, base_damage, scaled
 from .state import Unit, Cast, CONTROL, CURRENT_RULES, follows
 from .effects import Effects
 from .ledger import Ledger
@@ -13,7 +13,11 @@ from . import knight, oracle, trial_effects, soul_group_c_late as support, soul_
 from .registry import KITS, SOUL_HANDLERS  # Re-export for existing callers.
 
 
-TRIAL_NOTICE = '242 精灵试验对战 · 未实现的词条跳过，不计入正式评测。'
+def trial_notice(size):
+    return f'{size} 精灵试验对战 · 未实现的词条跳过，不计入正式评测。'
+
+
+TRIAL_NOTICE = trial_notice(241)
 
 
 class Battle(Effects):
@@ -84,13 +88,25 @@ class Battle(Effects):
             self.teams.append(team)
         from .trial_kings import validate
         self.standby = validate(self,standby)
+        self.replay_only = False
+        self.archived = experimental and (
+            any(u.uid is _ArchivedId.BIRD for team in self.teams for u in team)
+            or any(uid is _ArchivedId.BIRD for team in self.standby for uid in team)
+        )
+        if self.archived:
+            # The lookup marker is for constructing old units only. No frame,
+            # event or exported ID can grant admission to a new game.
+            self.standby = tuple(tuple(map(int, ids)) for ids in self.standby)
+            for team in self.teams:
+                for unit in team:
+                    unit.uid = int(unit.uid)
         from . import trial_review
         self.review_terms = trial_review.validate(self,review_terms)
         self.ledger = Ledger(self) if audit else None
         self.timeline = []
         self._phase('开局')
         if experimental:
-            self.log.append(TRIAL_NOTICE)
+            self.log.append(trial_notice(242) if self.archived else TRIAL_NOTICE)
             if self.review_terms:
                 self.log.append('已启用待核假设，仅作对照 · 技能 '+'、'.join(map(str,self.review_terms)))
         for side in self.order:
@@ -1436,6 +1452,8 @@ class Battle(Effects):
         self.finish_conditions(with_hooks=True)
         for u in exposed:
             if not u.hp and u.reserve:
+                if self.ledger:
+                    self.ledger.retire_reserve(u)
                 u.reserve = None
                 self.note(u, '回合末致死，主副位同时退场')
 
@@ -1618,6 +1636,8 @@ class Battle(Effects):
             self._phase('选招')
 
     def step(self, left, right, *, switch_first=None):
+        if self.replay_only:
+            raise ValueError('已移出名单的历史阵容只读。')
         commands = left, right
         # 355 describes actual switch order, independent of the host and
         # move initiative. Preserve the old fallback for unknown orders.

@@ -95,7 +95,7 @@ def _teams(b):
 class Timeline:
     """Keep one independent match, even while the user is scrubbing the view."""
     def __init__(self, source):
-        self.match = Match(**source.setup)
+        self.match = source._playback_copy()
         b = self.match.battle
         verify(source.battle.opening, b.opening, '开局')
         verify(source.opening_trace, self.match.opening_trace, '开局')
@@ -103,12 +103,13 @@ class Timeline:
         for i, step in enumerate(source.steps, 1):
             self._play(step['commands'], step.get('switch_first'))
             verify(step, self.match.steps[-1], f'第 {i} 步')
+        self.match._finish_playback()
         verify(source.battle.snapshot(), b.snapshot(), '当前局面')
 
     def advance(self):
         """Play one more legal decision on our copy, only in automatic mode."""
         b = self.match.battle
-        if not b.done:
+        if not b.done and not b.replay_only:
             self._play([b.actions(s)[0] for s in (0, 1)])
 
     def _play(self, commands, switch_first=None):

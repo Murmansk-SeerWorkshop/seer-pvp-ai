@@ -4,12 +4,13 @@ import unittest
 from pvp import Battle, trial_effects as effects
 from pvp.state import Cast
 from tests.pvp.test_trial_locks import duel
+from tests.pvp import NEUTRAL
 
 
 def party(soul=2055):
     b = Battle(
-        [dict(uid=12, panel={'hp': 4000}), dict(uid=4361, soul=soul)],
-        [dict(uid=12, panel={'hp': 4000})],
+        [dict(uid=NEUTRAL, panel={'hp': 4000}), dict(uid=4361, soul=soul)],
+        [dict(uid=NEUTRAL, panel={'hp': 4000})],
         experimental=True,
         rules_version=11,
         seed=4,

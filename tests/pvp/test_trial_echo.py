@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 from pvp import Battle
 from tests.pvp.test_trial_watchers import battle
+from tests.pvp import NEUTRAL
 
 
 class Reproduction(unittest.TestCase):
@@ -27,7 +28,7 @@ class Reproduction(unittest.TestCase):
     def test_analyzed_support_is_borrowed_from_the_bench_then_discarded(self):
         from pvp.trial_rituals import analyze
 
-        b = Battle([4450, 2724], [12, 3434], seed=8, experimental=True)
+        b = Battle([4450, 2724], [NEUTRAL, 3434], seed=8, experimental=True)
         u, v = b.front(0), b.front(1)
         self.assertTrue(analyze(b, u, v, 20017))
         b.switch(1, 1)

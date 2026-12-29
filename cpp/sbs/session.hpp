@@ -2,10 +2,12 @@
 
 #include <astra_gear.h>
 #include "roster.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <fsm/battleFsm.h>
@@ -19,8 +21,11 @@ namespace astra {
 using Json = nlohmann::json;
 using Action = BattleFsm::ActionType;
 
-inline void fields(const Json& object, std::initializer_list<const char*> names) {
-    require(object.is_object() && object.size() == names.size(), "unexpected fields");
+inline void fields(const Json& object, std::initializer_list<const char*> names,
+                   std::initializer_list<const char*> optional = {}) {
+    const auto extras = std::count_if(optional.begin(), optional.end(),
+                                      [&](auto name) { return object.contains(name); });
+    require(object.is_object() && object.size() == names.size() + extras, "unexpected fields");
     for (auto name : names) require(object.contains(name), "missing field");
 }
 
@@ -43,6 +48,26 @@ inline std::array<Lineup, 2> parse_teams(const Json& groups) {
     return ids;
 }
 
+inline void apply_inventory(Teams& teams, const Json& bags) {
+    require(bags.is_array() && bags.size() == teams.size(), "expected two inventories");
+    // SeerAPI 4c7b35c4, same order and carrying limits as pvp/items.py.
+    // The FSM uses the index in the sorted map. Keep zeroes so omitted and
+    // exhausted medicines never renumber another item in the next decision.
+    constexpr std::pair<int, unsigned> limits[] = {{300701, 99}, {300749, 5}, {300750, 5}, {300751, 5}};
+    for (int side : {0, 1}) {
+        const auto& bag = bags[side];
+        require(bag.is_object(), "expected an inventory object");
+        std::size_t found = 0;
+        for (const auto& [id, maximum] : limits) {
+            const auto it = bag.find(std::to_string(id));
+            const bool present = it != bag.end();
+            teams[side].medicines[id] = present ? static_cast<int>(number(*it, 0, maximum)) : 0;
+            found += present;
+        }
+        require(found == bag.size(), "unknown medicine");
+    }
+}
+
 struct Decision {
     Action type;
     int slot;
@@ -60,6 +85,7 @@ inline std::optional<Decision> parse_action(const Json& input, const Json& choic
     const auto& type = input.at("type");
     if (type == "skill") return Decision{Action::SELECT_SKILL, slot};
     if (type == "switch") return Decision{Action::CHOOSE_PET, slot};
+    if (type == "item") return Decision{Action::USE_MEDICINE, slot};
     return Decision{Action::NONE, slot};
 }
 
@@ -90,6 +116,11 @@ inline Json menu(const BattleContext& c, int side) {
         for (const auto& choice : options.pets)
             if (!choice.on_stage && (replacement ? choice.hp > 0 : choice.usable))
                 actions.push_back({{"type", "switch"}, {"slot", choice.slot}});
+    }
+    if (!replacement) {
+        for (const auto& choice : options.medicines)
+            if (choice.usable)
+                actions.push_back({{"type", "item"}, {"slot", choice.index}});
     }
     if (!replacement && options.can_skip)
         actions.push_back({{"type", "wait"}, {"slot", 0}});
@@ -191,6 +222,12 @@ public:
             out["max_hp"].push_back(std::move(max_hp));
             out["pp"].push_back(std::move(pp));
             out["legal"].push_back(menu(c, side));
+            if (!c.seerRobot[side].medicines.empty()) {
+                Json bag = Json::object();
+                for (const auto& [id, count] : c.seerRobot[side].medicines)
+                    bag[std::to_string(id)] = count;
+                out["inventory"].push_back(std::move(bag));
+            }
         }
         return out;
     }
@@ -214,14 +251,12 @@ public:
             return roster_.report();
         }
         if (request.at("op") == "reset") {
-            if (request.contains("equipment"))
-                fields(request, {"op", "teams", "seed", "limit", "equipment"});
-            else
-                fields(request, {"op", "teams", "seed", "limit"});
+            fields(request, {"op", "teams", "seed", "limit"}, {"equipment", "inventory"});
             const auto seed = number(request.at("seed"), 0, UINT32_MAX);
             const auto limit = number(request.at("limit"), 1, 50);
             auto teams = roster_.build_teams(parse_teams(request.at("teams")));
             if (request.contains("equipment")) astra_gear::apply(teams, request.at("equipment"));
+            if (request.contains("inventory")) apply_inventory(teams, request.at("inventory"));
             auto fresh = std::make_unique<Match>(teams, seed, static_cast<int>(limit));
             auto view = fresh->snapshot();
             legal_ = view.at("legal");

@@ -4,6 +4,7 @@ import unittest
 from pvp import Battle, registry, trial_passives as trial
 from tests.pvp.test_trial_watchers import battle, cast
 from tests.pvp.test_trial_spans import advance
+from tests.pvp import NEUTRAL
 
 
 class LanternTests(unittest.TestCase):
@@ -55,7 +56,7 @@ class LanternTests(unittest.TestCase):
         advance(b)
         self.assertTrue(v.value('禁换'))
         self.assertEqual(b.damage(u, v, 100, '攻击'), 220)
-        b, u, v = battle(4372, 12)
+        b, u, v = battle(4372, NEUTRAL)
         self.assertFalse(v.charges['失心迷阵'])
 
     def test_qianhua_one_bar_empty(self):

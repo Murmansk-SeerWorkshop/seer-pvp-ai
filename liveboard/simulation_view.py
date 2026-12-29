@@ -155,7 +155,7 @@ class Playback(QDialog):
         if match.steps:
             self.source.addItem('本局回放', 'record')
         self.source.addItem('示例 · 规则 4', 'demo')
-        if not match.battle.done:
+        if not match.battle.done and not match.battle.archived:
             self.source.addItem('本局固定演示', 'auto')
             if not match.steps and (match.battle.experimental or match.setup['left'] != list(LEFT)
                                     or match.setup['right'] != list(DEFAULT_RIGHT)):

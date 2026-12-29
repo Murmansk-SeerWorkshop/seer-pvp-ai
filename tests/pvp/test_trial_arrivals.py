@@ -6,6 +6,7 @@ from unittest.mock import patch
 from pvp import Battle, trial_souls
 from pvp.state import Cast
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 def ghost(*equipped, version=11, fifth=31391, others=()):
@@ -14,7 +15,7 @@ def ghost(*equipped, version=11, fifth=31391, others=()):
     team = [dict(uid=3488, moves=ordinary + [fifth], panel={'hp': 900}), *others]
     return Battle(
         team,
-        [dict(uid=12, panel={'hp': 2100}), 2724],
+        [dict(uid=NEUTRAL, panel={'hp': 2100}), 2724],
         rules_version=version,
         experimental=True,
         seed=13,
@@ -26,7 +27,7 @@ def blades(*equipped, version=11, foe=None):
     ordinary = [*equipped, 37430, 28765, 28766, 37431][:4]
     return Battle(
         [dict(uid=4657, moves=ordinary + [38296])],
-        [foe or 12],
+        [foe or NEUTRAL],
         seed=31,
         experimental=True,
         rules_version=version,

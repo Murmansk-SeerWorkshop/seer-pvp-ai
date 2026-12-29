@@ -254,7 +254,7 @@ class Formation(QDialog):
         self.mode = QComboBox()
         self.mode.setObjectName('pool')
         self.mode.addItem('标准版 · 24 只', False)
-        self.mode.addItem('试验版 · 242 只', True)
+        self.mode.addItem('试验版 · 241 只', True)
         self.mode.setCurrentIndex(int(bool(setup.get('experimental'))))
         tools.addWidget(self.mode)
         self.search = QLineEdit()
@@ -286,8 +286,9 @@ class Formation(QDialog):
                 slots.append(q)
                 if i < len(setup[key]):
                     x = member(setup[key][i])
-                    self.items[side, i, x['uid']] = x
-                    q.addItem('', x['uid'])
+                    if x['uid'] in data(experimental=True):
+                        self.items[side, i, x['uid']] = x
+                        q.addItem('', x['uid'])
                 edit = button('配招', lambda checked=False, s=side, j=i: self.edit(s, j))
                 self.edits[side, i] = edit
                 q.currentIndexChanged.connect(lambda index, s=side, j=i: self.select(s, j))
@@ -502,7 +503,7 @@ class Arena(QDialog):
         bar.addWidget(button('打开回放', self.load))
         self.save_btn = button('保存回放', self.save)
         bar.addWidget(self.save_btn)
-        self.trial_banner = warning_line('试验版 · 242 只    未实现的技能效果和魂印会跳过。对战结果不可用于正式评测。')
+        self.trial_banner = warning_line('试验版 · 241 只    未实现的技能效果和魂印会跳过。对战结果不可用于正式评测。')
         box.addWidget(self.trial_banner)
         teams = layout(horizontal=True, spacing=12)
         box.addLayout(teams)
@@ -572,7 +573,8 @@ class Arena(QDialog):
         self.switch_order.setToolTip('按战报中实际切换顺序选择。双方都就位后，先切换的一方先触发登场效果。')
         controls_row.addWidget(self.switch_order)
         controls_row.addStretch()
-        controls_row.addWidget(button('重开', self.restart))
+        self.restart_btn = button('重开', self.restart)
+        controls_row.addWidget(self.restart_btn)
         self.undo = button('退回上一步', self.back)
         self.advance = button('结算本回合', self.step, 'primary')
         controls_row.addWidget(self.undo)
@@ -616,7 +618,9 @@ class Arena(QDialog):
     def update_match(self):
         b = self.match.battle
         experimental = b.experimental
-        title = '巅峰文字模拟器 · ' + ('试验版 242 只' if experimental else '离线练习')
+        title = '巅峰文字模拟器 · ' + ('试验版 241 只' if experimental else '离线练习')
+        if b.archived:
+            title = '巅峰文字模拟器 · 历史回放'
         if b.rules_version < CURRENT_RULES:
             title += f' · 旧版规则 {b.rules_version}'
         self.setWindowTitle(title)
@@ -624,6 +628,8 @@ class Arena(QDialog):
             self.term_view.refresh()
         self.trial_banner.setVisible(experimental)
         self.action_hint.setText('手动选招，悬停查看缺失项。' if experimental else '请手动选择双方动作。')
+        if b.archived:
+            self.action_hint.setText('历史回放只读。重新配队时已移除的精灵会留空。')
         if experimental:
             from pvp.trial import skill_detail, skill_note, soul_note
         if getattr(self, 'ref_view', None) and self.ref_view.isVisible():
@@ -673,13 +679,14 @@ class Arena(QDialog):
                 if not q.count():
                     q.addItem('本局结束')
             self.update_move_note(side)
-            q.setEnabled(not b.done and (not b.pending or side in b.pending))
+            q.setEnabled(not b.archived and not b.done and (not b.pending or side in b.pending))
         fallback = b.pending[0] if b.pending else b.order[1]
         self.switch_order.setItemText(0, '未知 · 暂按' + ('我方' if fallback == 0 else '对方') + '先换')
         self.switch_order.setCurrentIndex(0)
-        self.undo.setEnabled(bool(self.match.steps))
+        self.restart_btn.setEnabled(not b.archived)
+        self.undo.setEnabled(bool(self.match.steps) and not b.archived)
         self.save_btn.setEnabled(bool(self.match.steps))
-        self.advance.setEnabled(not b.done)
+        self.advance.setEnabled(not b.done and not b.archived)
 
     def update_move_note(self, side):
         q = self.move[side]
@@ -751,7 +758,8 @@ class Arena(QDialog):
                 else:
                     self.match = Match.replay(x)
                 self.show_log()
-                self.events.appendPlainText('模拟回放一致性校验通过，未与实机比对。可退回任意回合重新选招。')
+                suffix = '历史阵容仅供查看。' if self.match.battle.archived else '可退回任意回合重新选招。'
+                self.events.appendPlainText('模拟回放一致性校验通过，未与实机比对。' + suffix)
                 self.update_match()
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 QMessageBox.warning(self, '回放校验失败', str(exc))

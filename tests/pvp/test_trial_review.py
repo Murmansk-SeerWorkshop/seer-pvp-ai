@@ -9,9 +9,10 @@ from pvp.catalog import loadout, skill, scaled
 from pvp.trial import missing
 from pvp.state import Cast
 from tests.pvp.test_trial_session import record
+from tests.pvp import NEUTRAL
 
 
-def setup(uid, mid, active=True, foe=12):
+def setup(uid, mid, active=True, foe=NEUTRAL):
     bar = [m.id for m in loadout(uid, experimental=True)]
     if mid not in bar:
         bar[4 if skill(uid, mid, experimental=True).fifth else 0] = mid
@@ -47,7 +48,7 @@ class Disputed(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 Battle([4950], [4950], experimental=exp, rules_version=version, review_terms=ids)
-        game = Match([4468], [12], experimental=True, review_terms=[36391])
+        game = Match([4468], [NEUTRAL], experimental=True, review_terms=[36391])
         game.play(36391, 10008)
         saved = record(game)
         self.assertEqual(saved, record(Match.replay(saved, experimental=True)))

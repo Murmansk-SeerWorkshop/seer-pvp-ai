@@ -191,7 +191,7 @@ class TrialCli(unittest.TestCase):
         trial = self.run_cli('--list')
         self.assertEqual(trial, self.run_cli('--experimental', '--list'))
         self.assertEqual(sum(s[:1].isdigit() for s in formal.splitlines()), 24)
-        self.assertEqual(sum(s[:1].isdigit() for s in trial.splitlines()), 242)
+        self.assertEqual(sum(s[:1].isdigit() for s in trial.splitlines()), 241)
         self.assertNotIn('幻影蝶', formal)
         self.assertIn('幻影蝶', trial)
         skills = self.run_cli('--experimental', '--skills', '2724')
@@ -202,29 +202,31 @@ class TrialCli(unittest.TestCase):
 
     def test_expansion_by_name_or_number_and_strict_replay_boundary(self):
         self.assertIn('违·万劫不复', self.run_cli('--skills', '3665'))
-        self.assertIn('无魂印', self.run_cli('--skills', '波克尔'))
+        for retired in ('波克尔', '12'):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_cli('--skills', retired)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.run_cli('--standard', '--skills', '3665')
         with TemporaryDirectory() as folder:
             path = Path(folder) / '扩展.json'
-            run = self.run_cli('--auto', '--left', '厉魇魔王·咤克斯', '--right', '12',
+            run = self.run_cli('--auto', '--left', '厉魇魔王·咤克斯', '--right', '2724',
                                '--limit', '1', '--save', str(path))
-            self.assertIn('242 只试验版', run)
+            self.assertIn('241 只试验版', run)
             self.assertIn('魂印 951 部分接入', run)
             self.assertIn('校验通过', self.run_cli('--experimental', '--replay', str(path)))
             saved = json.loads(path.read_text(encoding='utf8'))
             self.assertEqual(saved['setup']['left'], [3665])
-            self.assertEqual(saved['setup']['right'], [12])
+            self.assertEqual(saved['setup']['right'], [2724])
             self.assertEqual(saved['format'], TRIAL_FORMAT)
             self.rejected('--replay', str(path))
 
     def test_choose_accepts_full_pool_and_retries_bad_teams(self):
         from unittest.mock import patch
-        with patch('builtins.input', side_effect=['?', '12,12', '12、3665', '月冕', 'q']):
+        with patch('builtins.input', side_effect=['?', '2724,2724', '2724、3665', '月冕', 'q']):
             run = self.run_cli('--choose')
-        self.assertIn('可选 242 只', run)
+        self.assertIn('可选 241 只', run)
         self.assertIn('不同的精灵', run)
-        self.assertIn('波克尔 / 厉魇魔王·咤克斯', run)
+        self.assertIn('幻影蝶 / 厉魇魔王·咤克斯', run)
         self.assertIn('对方 月冕', run)
         with patch('builtins.input', side_effect=['12', '', 'q']):
             run = self.run_cli('--choose', '--standard')

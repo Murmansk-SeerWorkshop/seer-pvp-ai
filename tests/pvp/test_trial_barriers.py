@@ -6,9 +6,10 @@ from unittest.mock import patch
 from pvp import Battle, registry, trial_effects, trial_souls
 from pvp.state import Cast
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
-def dual(*passives, version=11, fifth=38296, opponent=12):
+def dual(*passives, version=11, fifth=38296, opponent=NEUTRAL):
     ordinary = [*passives, 37431, 28765, 28766, 37430][:4]
     team = [dict(uid=4657, moves=ordinary + [fifth]), 2724]
     return Battle(team, [opponent], experimental=True, seed=44, audit=True, rules_version=version)

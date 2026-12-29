@@ -7,12 +7,13 @@ from pvp import Battle, attack_rules
 from pvp.catalog import scaled
 from pvp.state import Cast
 from tests.pvp.test_december_effects import supported
+from tests.pvp import NEUTRAL
 
 
 def duel(uid, *, version=11):
     return Battle(
-        [uid, 12],
-        [dict(uid=12, panel={'hp': 3500}), 2724],
+        [uid, NEUTRAL],
+        [dict(uid=NEUTRAL, panel={'hp': 3500}), 2724],
         seed=31,
         experimental=True,
         audit=True,

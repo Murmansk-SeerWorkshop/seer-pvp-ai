@@ -5,9 +5,10 @@ import unittest
 from pvp import Battle, trial_effects as effects
 from pvp.state import Cast
 from pvp.terms import references
+from tests.pvp import NEUTRAL
 
 
-def fixture(uid, sid, *, version=11, target=12, first=True, **spec):
+def fixture(uid, sid, *, version=11, target=NEUTRAL, first=True, **spec):
     b = Battle([dict(uid=uid, **spec)], [target], seed=33, experimental=True, audit=True, rules_version=version)
     u, v = b.front(0), b.front(1)
     return b, Cast(u, v, u.skills[sid], first)
@@ -265,7 +266,7 @@ class NativeParameters(unittest.TestCase):
             self.assertEqual('烧伤' in c.target.status, removed)
 
     def test_2105_removes_only_the_first_eligible_reserve(self):
-        b = Battle([3516], [12, 2724, 2987], experimental=True, seed=33)
+        b = Battle([3516], [NEUTRAL, 2724, 2987], experimental=True, seed=33)
         u, v = b.front(0), b.front(1)
         x, y = b.teams[1][1:]
         x.hp = y.hp = 0

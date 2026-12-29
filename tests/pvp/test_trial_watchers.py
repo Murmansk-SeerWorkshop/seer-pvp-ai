@@ -5,9 +5,10 @@ import unittest
 from pvp import Battle, registry, trial_souls
 from pvp.state import Cast
 from tests.pvp.test_trial_spans import advance
+from tests.pvp import NEUTRAL
 
 
-def battle(uid, foe=12, bench=2724, **kwargs):
+def battle(uid, foe=NEUTRAL, bench=2724, **kwargs):
     b = Battle(
         [uid, bench],
         [dict(uid=foe, panel={'hp': 5000}), 2724],
@@ -86,7 +87,7 @@ class Timing(unittest.TestCase):
         self.assertEqual((u.stage('spa'), u.stage('spe')), (5, 5))
 
     def test_1258_accumulation(self):
-        b, u, v = battle(12, bench=4002)
+        b, u, v = battle(NEUTRAL, bench=4002)
         from pvp.trial_passives import team_after_turn
 
         p = b.teams[0][1]
