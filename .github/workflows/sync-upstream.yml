@@ -1,0 +1,35 @@
+name: Sync upstream main
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'Murmansk-SeerWorkshop/seer-pvp-ai' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge upstream without running repository code
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: Yozakur4/AstraSeer
+        run: |
+          set -euo pipefail
+          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name')
+          [[ "$parent" == "$UPSTREAM" ]] || { echo "::error::Unexpected parent $parent"; exit 1; }
+          tip=$(gh api "repos/$UPSTREAM/branches/main" --jq '.commit.sha')
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          echo "Upstream $UPSTREAM/main at $tip"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f base=main -f head="$tip" -f commit_message="Sync $UPSTREAM main at $tip" --silent
+          gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '"Fork main at " + .commit.sha'
