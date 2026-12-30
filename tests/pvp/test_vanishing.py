@@ -69,8 +69,8 @@ class DepartureTests(unittest.TestCase):
 
     def test_849_bench_damage_returns_after_dragon_vanishes(self):
         game = self.play([4661, 3550], [4500, 2724, 3432], (37460, POTION),
-                         (37460, 'item:300749'), ('wait', 'switch:1'),
-                         ('switch:1', 17226), experimental=True)
+                         (37460, 'item:300749'), ('switch:1', 'switch:1'),
+                         ('wait', 17226), experimental=True)
         self.vanished(game)
         p = game.battle.teams[1][2]
         self.assertEqual(p.maxhp - p.hp, p.maxhp // 3)
@@ -78,21 +78,21 @@ class DepartureTests(unittest.TestCase):
     def test_487_five_laws_no_longer_protect_bench(self):
         game = self.play([4661], [dict(uid=3711, panel={'hp': 100}), 3432, 3056],
                          (POTION, 'switch:1'), ('item:300749', 'switch:0'),
-                         (37460, 'item:300750'), ('wait', 'switch:1'))
+                         (37460, 'item:300750'), (37460, 'switch:1'))
         self.assertEqual(self.vanished(game).memory['宁界之律'], 5)
         self.assertFalse(game.battle.bench_safe(game.battle.teams[1][2]))
 
     def test_2584_can_grant_new_star_aid(self):
         game = self.play([4661, dict(uid=3056, panel={'hp': 100})],
                          [dict(uid=3291, panel={'hp': 100}), 4950],
-                         (37460, POTION), ('switch:1', 38567), ('item:300750', 38567))
+                         (37460, POTION), ('switch:1', 'switch:1'), ('wait', 38567), ('item:300750', 38567))
         self.vanished(game)
         self.assertTrue(game.battle.teams[0][1].out)
         self.assertTrue(game.battle.party[1].get('额外星皇'))
 
     def test_4930_existing_mark_expires_and_vanished_owner_cannot_renew_it(self):
         game = self.play([4661], [dict(uid=4930, panel={'hp': 100}), 3056],
-                         (37460, POTION), *[(POTION, POTION)]*4, (37458, POTION),
+                         (37460, POTION), (POTION, 'switch:1'), ('wait', POTION), *[(POTION, POTION)]*3, (37458, POTION),
                          inventory=[{300701: 4}, {300701: 6}])
         self.vanished(game)
         self.assertEqual(game.steps[0]['state']['party'][1]['金之肃革'], 5)
@@ -101,7 +101,7 @@ class DepartureTests(unittest.TestCase):
 
     def test_2038_vanished_users_last_turn_does_not_block_verse(self):
         game = self.play([4853], [SACRIFICE, 2724, 3432], (29216, 37350),
-                         ('wait', 'switch:1'), (29216, 'switch:2'), experimental=True)
+                         (29216, 'switch:1'), ('wait', 'switch:2'), experimental=True)
         self.assertFalse(self.vanished(game).temp['使用技能'])
         self.assertEqual(game.battle.front(0).memory['唱词2374'], 1)
 
@@ -109,7 +109,7 @@ class DepartureTests(unittest.TestCase):
         for move in (37353, 37349):
             game = self.play([dict(uid=4661, panel={'hp': 900}), 4761],
                              [dict(uid=4643, panel={'hp': 200}), 2724],
-                             (37460, move), ('switch:1', 17226), experimental=True)
+                             (37460, move), ('switch:1', 'switch:1'), ('wait', 17226), experimental=True)
             self.assertFalse(self.vanished(game).attempts)
             self.assertEqual(game.battle.front(0).hp, 375)
 

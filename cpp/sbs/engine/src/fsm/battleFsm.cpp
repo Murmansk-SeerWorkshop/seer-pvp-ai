@@ -1631,9 +1631,11 @@ bool BattleFsm::runInternal(BattleContext* battleContext) {
         && battleContext->currentState != State::FINISHED) {
         battleContext->finish_battle();   // 幂等：只补跳转，回调不会重发
     }
-    // A unique forced lineup needs no player input. When either seat has
-    // alternatives, retain the joint choice and its actual submission order.
-    if (battleContext->currentState == State::CHOOSE_AFTER_DEATH && battleContext->need_input()) {
+    // AstraSeer: even the last single replacement needs a joint input.
+    // The living side commits before the entrant is revealed. Only a forced
+    // double replacement has no survivor and can skip the joint prompt.
+    if (battleContext->currentState == State::CHOOSE_AFTER_DEATH && battleContext->need_input()
+        && battleContext->getPet(0).hp <= 0 && battleContext->getPet(1).hp <= 0) {
         int only[2]{-1, -1};
         bool unique = true;
         for (int side : {0, 1}) {

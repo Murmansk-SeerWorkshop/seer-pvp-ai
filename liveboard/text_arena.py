@@ -637,8 +637,10 @@ class Arena(QDialog):
             self.ref_view.refresh(offline(b))
         self.turn.setText(outcome(b) if b.done else
                           f'第 {b.turn} 回合' + (' · 补位' if b.pending else ''))
-        self.advance.setText('确认补位' if b.pending else '结算本回合')
-        self.advance.setToolTip('补位不消耗出招机会。' if b.pending else '')
+        blind = b.blind_replacement and len(b.pending) == 1
+        self.advance.setText('锁招并补位' if blind else '确认补位' if b.pending else '结算本回合')
+        self.advance.setToolTip('存活方先锁定行动。补位精灵登场后选招，双方正常判先后手。'
+                                if blind else '补位不消耗出招机会。' if b.pending else '')
         self.seed.setText(f'{LABELS[b.order[0]]}房主   ·   种子 {b.seed}   ·   上限 {b.limit} 回合')
         self.seed.setToolTip('同先制同速' + ('房主先手' if b.tie_break == 'host' else '随机先手') +
                              '，回合结束时' + ('先手方优先' if b.turn_end_order == 'initiative' else '房主优先'))
@@ -679,7 +681,8 @@ class Arena(QDialog):
                 if not q.count():
                     q.addItem('本局结束')
             self.update_move_note(side)
-            q.setEnabled(not b.archived and not b.done and (not b.pending or side in b.pending))
+            q.setEnabled(not b.archived and not b.done and not b.committed(side)
+                         and (not b.pending or side in b.pending or b.blind_replacement))
         fallback = b.pending[0] if b.pending else b.order[1]
         self.switch_order.setItemText(0, '未知 · 暂按' + ('我方' if fallback == 0 else '对方') + '先换')
         self.switch_order.setCurrentIndex(0)
@@ -695,7 +698,7 @@ class Arena(QDialog):
         self.move_notes[side].setVisible(self.match.battle.experimental)
         q.setToolTip(q.currentData(Qt.ItemDataRole.ToolTipRole) or '')
         self.move_notes[side].setToolTip(q.toolTip())
-        both = self.match.battle.rules_version >= 6 and all(
+        both = self.match.battle.rules_version >= 6 and len(self.match.battle.pending) != 1 and all(
             str(p.currentData()).startswith('switch:') for p in self.move)
         self.switch_order.setVisible(both)
         if not both:

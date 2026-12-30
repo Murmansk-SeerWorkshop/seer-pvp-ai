@@ -109,7 +109,7 @@ class BattleItems(TestCase):
         self.assertIn('item:300750', b.actions(0))
         b.pending = (0,)
         self.assertEqual(b.actions(0), ['switch:1'])
-        self.assertEqual(b.actions(1), ['wait'])
+        self.assertNotEqual(b.actions(1), ['wait'])
         with self.assertRaises(ValueError):
             b.step('item:300750', 'wait')
         b.done = True
@@ -186,7 +186,7 @@ class ReversePotion(TestCase):
         debit = next(e for e in game.steps[-1]['trace']['events'] if e['kind'] == '扣除体力')
         self.assertEqual((debit['raw'], debit['loss']), (330, 100))
         self.assertEqual(b.actions(1), ['switch:1', 'switch:2'])
-        game.play('wait', 'switch:1')
+        game.play(b.actions(0)[0], 'switch:1')
         self.assertNotIn('反转', describe(b, 1, 'item:300701'))
 
     def test_reversed_ailment_cure_and_independent_stage_reset(self):

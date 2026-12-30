@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #ifndef SERVER_LEGAL_ACTIONS_H
 #define SERVER_LEGAL_ACTIONS_H
 
@@ -13,6 +14,7 @@
 //    已确认无副作用。
 
 #include <string>
+#include <optional>
 #include <vector>
 
 class BattleContext;
@@ -90,6 +92,43 @@ bool has_any_legal_action(const LegalActions& legal);
 
 // 只读查询。player 取 0/1。
 LegalActions compute_legal_actions(const BattleContext& ctx, int player);
+
+// AstraSeer: one survivor commitment per replacement sequence. The choice
+// stays outside the public state, including entry hooks, PP and inventory.
+#define ASTRA_BLIND_REPLACEMENT 1
+template<class Decision>
+class BlindChoice {
+    std::optional<Decision> action_;
+    int side_ = -1, owner_ = -1;
+public:
+    bool held(int side, int owner, bool alive) const {
+        return alive && action_ && side == side_ && owner == owner_;
+    }
+
+    // Called only after validating BOTH seats against the same visible menu.
+    // A second entry KO never gives the same survivor a second choice.
+    template<class Pair, class Allowed>
+    void prepare(Pair& pair, bool replacing, const int* front, bool alive0, bool alive1,
+                 Allowed allowed, Decision skip) {
+        if (action_ && !held(side_, front[side_], side_ == 0 ? alive0 : alive1))
+            action_.reset();
+        if (replacing) {
+            if (alive0 == alive1) return;
+            const int side = alive0 ? 0 : 1;
+            if (!action_) {
+                side_ = side;
+                owner_ = front[side];
+                action_ = pair[side].value();
+            }
+            pair[side].reset();  // only the forced switch reaches the death handler
+        } else if (action_) {
+            // Entry may have disabled a move, item or switch. Never reprompt
+            // after revealing the opposing pet, or spend PP on a failed lock.
+            pair[side_] = allowed(side_, *action_) ? *action_ : skip;
+            action_.reset();
+        }
+    }
+};
 
 }  // namespace server
 

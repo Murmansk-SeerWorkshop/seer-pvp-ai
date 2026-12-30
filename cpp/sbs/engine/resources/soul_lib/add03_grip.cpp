@@ -1,5 +1,7 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // effect_icon 1389、1690。失强化反应与攻击后的盾分支分别判石化实际落地。
 #include "pets_a_stage.h"
+#include "../nutao_runtime.h"
 #include "../moves_lib/add09_carrier.h"
 #include "../absorb.h"
 #include "fix51e_shield.h"
@@ -43,7 +45,8 @@ EffectResult attack(BattleContext* c,Node a){
     auto& p=c->getPet(s);
     auto& db=p.soulMark.args.owned_int_args;
     bool up=p.soulMark.id==2077;
-    int shield=p.shield_bank_.total();
+    // 词条 284、371–373：三泪暂停护盾附带效果，保留盾值和无盾固伤。
+    const int shield=nutao_tears(c,t)>=3 ? 0 : p.shield_bank_.total();
     if(up&&shield){
         // 绊 S3-1 先按盾值比例吸取、石化或补强，S3-2 才数强化段。
         int amount=shield*db.at(4)/100;

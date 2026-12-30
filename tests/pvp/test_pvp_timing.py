@@ -437,7 +437,7 @@ class TrialDispatch(unittest.TestCase):
             b.step(38372, 23977)
             self.assertNotIn('战斗阶段结束', [e['phase'] for e in b.timeline])
             self.assertEqual(b.pending, (1,))
-            b.step('wait', 'switch:2')
+            b.step(b.actions(0)[0], 'switch:2')
         end.assert_called_once_with(b, u, v)
         verdict.assert_called_once()
         battle, cast, ko = verdict.call_args.args
@@ -574,7 +574,7 @@ class TrialSoulDispatch(unittest.TestCase):
         expected += [(name, '回合结束后', 1, 0, 0, 0) for name in ('soul', 'skill')]
         self.assertEqual(calls, expected)
         calls.clear()
-        b.step('wait', 'switch:2')
+        b.step(b.actions(0)[0], 'switch:2')
         self.assertEqual(calls, [('enter', '登场时', 1, 1, 2, 0)])
         calls.clear()
         b.start()
@@ -594,7 +594,7 @@ class TrialSoulDispatch(unittest.TestCase):
             self.assertEqual(b.pending, (1,))
             self.assertEqual(calls[-1], ('start', 0, 4866))
             calls.clear()
-            b.step('wait', 'switch:1')
+            b.step(b.actions(0)[0], 'switch:1')
         self.assertEqual(calls, [('enter', '登场时', 1, 1, 1, 0)])
         self.assertEqual((b.turn, b.phase, b.front(1).stay), (1, '选招', 1))
 

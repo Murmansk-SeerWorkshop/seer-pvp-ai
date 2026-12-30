@@ -1,6 +1,7 @@
 """Rule 11. Layer clocks, source-specific consumption and settlement events."""
 
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp import Battle, trial_effects
 from pvp.state import Cast
@@ -119,6 +120,7 @@ class Clock(unittest.TestCase):
         trial_effects.hit(b, c)
         v.hp = 0
         b.resolve_ko()
+        finish_replacement(b)
         n = b.front(1)
         self.assertTrue({'束缚', '麻痹'} <= set(n.status))
         self.assertNotIn('焚烬', n.status)

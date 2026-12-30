@@ -391,7 +391,7 @@ class GhostEvents(unittest.TestCase):
         b.resolve_ko()
         self.assertEqual(b.pending, (1,))
         self.assertEqual(b.front(0).stages['spe'], -2)
-        b.step('wait', 'switch:2')
+        b.step(b.actions(0)[0], 'switch:2')
         self.assertEqual(b.front(1).uid, 4377)
         self.assertFalse(b.front(1).temp['不触发遗愿'])
 

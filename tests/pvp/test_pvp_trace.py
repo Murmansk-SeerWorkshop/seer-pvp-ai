@@ -32,7 +32,7 @@ class Trace(unittest.TestCase):
                 self.assertEqual(record(replay)['setup']['rules_version'], 1)
                 self.assertEqual(Match(**replay.setup).battle.rules_version, 1)
 
-                new = Match([4510, 4676], [3586], seed=42, experimental=trial)
+                new = Match([4510, 4676], [3586], seed=42, experimental=trial, blind_replacement=False)
                 new.play(28318, 26056)
                 saved = record(new)
                 self.assertEqual(saved['setup']['rules_version'], CURRENT_RULES)
@@ -197,22 +197,37 @@ class Trace(unittest.TestCase):
         m.play(38567, 28318)
         return m
 
+    def test_pre_lock_record_with_current_rules_keeps_original_input_sequence(self):
+        m = Match([4950], [dict(uid=4510, panel={'hp': 1600}), 3432], seed=42,
+                  blind_replacement=False)
+        m.play(38567, 28318)
+        data = record(m)
+        del data['setup']['blind_replacement']
+        restored = Match.replay(data)
+        self.assertEqual(restored.battle.front(1).uid, 3432)
+        self.assertEqual(restored.battle.snapshot(), m.battle.snapshot())
+
     def test_resume_mid_replacement_without_replaying_turn_effects(self):
         data = record(self.make())
         self.assertIn('trace', data['steps'][0])
         m = Match.replay(data)
-        self.assertEqual(m.battle.actions(0), ['wait'])
-        m.play('wait', 'switch:2')
+        self.assertIn(38567, m.battle.actions(0))
+        m.play(38567, 'switch:2')
         self.assertEqual(m.steps[1]['decision'], '补位')
+        self.assertEqual(m.steps[1]['actions'][0], '已锁定行动')
         self.assertEqual(m.battle.turn, 2)
         saved = record(m)
         self.assertEqual(Match.replay(saved).battle.snapshot(), m.battle.snapshot())
+        resumed = Match.replay(saved)
+        self.assertEqual(resumed.battle.actions(0), ['wait'])
+        resumed.play('wait', 26056)
+        self.assertEqual(resumed.battle.front(0).pp[38567], 3)
         self.assertEqual(saved['steps'][1]['trace']['events'], [])
         self.assertIn('阵亡补位', [r['phase'] for r in saved['steps'][1]['trace']['timeline']])
 
     def test_wrong_hit_rejected_with_path_before_any_later_turn(self):
         m = self.make()
-        m.play('wait', 'switch:2')
+        m.play(38567, 'switch:2')
         data = record(m)
         self.assertIn('trace', data['steps'][0])
         data['steps'][0]['trace']['events'][0]['raw'] += 1

@@ -65,10 +65,12 @@ def describe(b, side, action):
     if action in items.COMMANDS:
         return items.describe(b, side, action)
     if action == 'wait':
+        if b.committed(side):
+            return '已锁定行动，等待补位方选招'
         return '等待对方补位' if b.pending else '跳过本回合'
     if isinstance(action, str):
         p = b.teams[side][int(action[7:])]
-        label = '补位' if b.pending else '换入'
+        label = '补位' if side in b.pending else '换入'
         text = f'{label} {p.name}  {p.hp}/{p.maxhp}'
         if b.rules_version >= 5:
             party = b.party[side]
@@ -183,7 +185,7 @@ class Match:
     def __init__(self, left=LEFT, right=RIGHT, seed=1, host=0, limit=50,
                  tie_break='random', turn_end_order='host', legacy_replay=False, *, experimental=False,
                  rules_version=CURRENT_RULES, inventory=None, standby=None, review_terms=None,
-                 equipment=None):
+                 equipment=None, blind_replacement=None):
         if type(seed) is not int:
             raise ValueError('种子需要整数。')
         self.setup = deepcopy(dict(left=list(left), right=list(right), seed=seed, host=host, limit=limit,
@@ -201,7 +203,9 @@ class Match:
         if experimental:
             self.setup['experimental'] = True
         check_setup(self.setup, experimental=experimental)
-        self.battle = Battle(**self.setup, audit=True, rules_version=rules_version)
+        self.battle = Battle(**self.setup, audit=True, rules_version=rules_version,
+                             blind_replacement=blind_replacement)
+        self.setup['blind_replacement'] = self.battle.blind_replacement
         self.setup['rules_version'] = self.battle.rules_version
         self.opening_trace = capture(self.battle)
         self.steps = []
@@ -222,6 +226,8 @@ class Match:
         b = self.battle
         commands = [left, right]
         actions = [describe(b, i, a) for i, a in enumerate(commands) if a in b.actions(i)]
+        if b.blind_replacement and len(b.pending) == 1 and len(actions) == 2:
+            actions[1-b.pending[0]] = '已锁定行动'
         turn = b.turn
         decision = '补位' if b.pending else '出招'
         events = b.step(*commands, switch_first=switch_first)
@@ -269,6 +275,7 @@ class Match:
         # Select the original resolver before opening hooks and all random draws.
         # Never retry a failed verification under another rule version.
         setup.setdefault('rules_version', 1)
+        setup.setdefault('blind_replacement', False)
         opening = data.get('opening')
         size = None
         if trial and isinstance(opening, list) and opening:

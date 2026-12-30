@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 
 //
@@ -84,16 +85,21 @@ EffectResult effect_1617_taken_roll_self_up(BattleContext* ctx, const EffectArgs
     if (!g_core || !g_core->apply_anomaly_checked) {
         return EffectResult::kOk;
     }
-    limited_skill::otherwise(ctx, self, 1617, rounds, {up},
-        [](BattleContext* c, int owner, int foe, const int* p) {
-            all_stats_up(c, owner, p[0]);
-        });
+    // 石鬼守护（词条 466、319）：须先受击，再判石化有没有触发。
+    const int slot = ctx->executing_skill_slot(self);
+    const bool guard = slot >= 0 && ctx->getPet(self).skills[slot].id == 27437;
+    if (!guard) {
+        limited_skill::otherwise(ctx, self, 1617, rounds, {up},
+            [](BattleContext* c, int owner, int foe, const int* p) {
+                all_stats_up(c, owner, p[0]);
+            });
+    }
     limited_skill::during(ctx, self, 1617, limited_skill::kAttackedEvents, rounds,
-        [self, opp, chance, anomaly, up](BattleContext* c, const BattleEvent& ev) {
+        [self, opp, chance, anomaly, up, guard](BattleContext* c, const BattleEvent& ev) {
             if (!limited_skill::attacked(c, ev, self, 1617)) {
                 return;
             }
-            limited_skill::responded(c, self, 1617);
+            if (!guard) limited_skill::responded(c, self, 1617);
             const ApplyAnomalyResult r = g_core->apply_anomaly_checked(
                 c, opp, anomaly, random_anomaly_duration(), self, chance,
                 ChanceSource::Skill);

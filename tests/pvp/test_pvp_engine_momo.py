@@ -174,7 +174,7 @@ class EnchantedMove(unittest.TestCase):
         b.resolve_ko()
         self.assertEqual(b.pending, (1,))
         self.assertEqual(b.party[1]['后继入魅'], 1)
-        b.step('wait', 'switch:2')
+        b.step(b.actions(0)[0], 'switch:2')
         self.assertEqual([u.memory['入魅'] for u in b.teams[1]], [0, 0, 1])
         self.assertNotIn('后继入魅', b.party[1])
         self.assertEqual(b.effective_move(b.front(1), 38536).id, 13749)

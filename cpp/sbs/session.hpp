@@ -92,10 +92,9 @@ inline std::optional<Decision> parse_action(const Json& input, const Json& choic
 inline Json menu(const BattleContext& c, int side) {
     Json actions = Json::array();
     if (c.finish_flag) return actions;
-    const bool replacement = c.currentState == State::CHOOSE_AFTER_DEATH;
     const auto& team = c.seerRobot[side].elfPets;
     const int active = c.on_stage[side];
-    if (replacement && team[active].hp > 0) return actions;
+    const bool replacement = c.currentState == State::CHOOSE_AFTER_DEATH && team[active].hp <= 0;
     if (!replacement && c.forced_expel_pending[side] != 0) {
         actions.push_back({{"type", "wait"}, {"slot", 0}});
         return actions;
@@ -144,6 +143,7 @@ class Match {
     BattleContext ctx_;
     int limit_;
     bool capped_ = false;
+    server::BlindChoice<Decision> locked_;
 
     void run() {
         fsm_.run(&ctx_);
@@ -163,7 +163,24 @@ public:
         run();
     }
 
-    void submit(const Joint& pair, int first = -1) {
+    bool single_replacement() const {
+        const auto& c = ctx_;
+        return c.currentState == State::CHOOSE_AFTER_DEATH &&
+               ((c.seerRobot[0].elfPets[c.on_stage[0]].hp > 0) !=
+                (c.seerRobot[1].elfPets[c.on_stage[1]].hp > 0));
+    }
+
+    void submit(Joint pair, int first = -1) {
+        locked_.prepare(pair, ctx_.currentState == State::CHOOSE_AFTER_DEATH, ctx_.on_stage,
+            ctx_.getPet(0).hp > 0, ctx_.getPet(1).hp > 0,
+            [&](int side, Decision d) {
+                const char* kind = d.type == Action::SELECT_SKILL ? "skill" :
+                    d.type == Action::CHOOSE_PET ? "switch" :
+                    d.type == Action::USE_MEDICINE ? "item" : "wait";
+                const auto legal = menu(ctx_, side);
+                return std::find(legal.begin(), legal.end(),
+                                 Json{{"type", kind}, {"slot", d.slot}}) != legal.end();
+            }, Decision{Action::NONE, 0});
         int needed = int(pair[0].has_value()) + int(pair[1].has_value());
         require(needed > 0 && !ctx_.finish_flag, "battle finished");
         const bool replacing = ctx_.currentState == State::CHOOSE_AFTER_DEATH;
@@ -221,7 +238,9 @@ public:
             out["hp"].push_back(std::move(hp));
             out["max_hp"].push_back(std::move(max_hp));
             out["pp"].push_back(std::move(pp));
-            out["legal"].push_back(menu(c, side));
+            const bool sealed = !done && locked_.held(side, c.on_stage[side], team[c.on_stage[side]].hp > 0);
+            out["legal"].push_back(sealed ? Json::array({Json{{"type", "wait"}, {"slot", 0}}})
+                                         : menu(c, side));
             if (!c.seerRobot[side].medicines.empty()) {
                 Json bag = Json::object();
                 for (const auto& [id, count] : c.seerRobot[side].medicines)
@@ -279,7 +298,8 @@ public:
         require(!legal_[0].empty() || !legal_[1].empty(), "battle finished");
         // Validate BOTH against the same menu before the first packet reaches SBS.
         const Joint pair{parse_action(actions[0], legal_[0]), parse_action(actions[1], legal_[1])};
-        require(first < 0 || (pair[0] && pair[1] && pair[0]->type == Action::CHOOSE_PET &&
+        require(first < 0 || (!battle_->single_replacement() && pair[0] && pair[1] &&
+                              pair[0]->type == Action::CHOOSE_PET &&
                               pair[1]->type == Action::CHOOSE_PET), "expected two switches");
         try {
             battle_->submit(pair, first);

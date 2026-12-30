@@ -42,7 +42,7 @@ void verify_menu(const Roster& roster) {
     c.seerRobot[1].elfPets[2].hp = 0;
     c.forced_expel_pending[1] = 1;
     c.apply_abnormal_status_for_rounds(1, 32, 1);
-    require(menu(c, 0).empty() && count(1) == 4 && menu(c, 1).size() == 4,
+    require(count(0) == 5 && count(1) == 4 && menu(c, 1).size() == 4,
             "forced replacement must bypass locks, but not death");
     c.seerRobot[0].elfPets[0].hp = 0;
     require(count(0) == 5 && count(1) == 4, "joint replacement");

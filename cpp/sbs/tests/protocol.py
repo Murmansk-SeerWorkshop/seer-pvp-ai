@@ -127,14 +127,25 @@ def check(exe):
         ask(dict(CAST, actions=[ITEMS[slot], WAIT]),
             lambda r, healing=healing: r["hp"][0][0] == 45 + healing and r["inventory"] == [EMPTY, EMPTY])
 
-    # Both the fallen seat and the waiting seat must keep their stock.
+    # An item is committed before reveal, charged only during normal resolution.
     ask(dict(START, teams=[[4661, *LEFT[1:]], RIGHT], inventory=stock))
-    ask(CAST, lambda r: r["phase"] == "replace" and r["legal"][1] == []
+    ask(CAST, lambda r: r["phase"] == "replace" and ITEMS[2] in r["legal"][1]
         and all(a["type"] == "switch" for a in r["legal"][0]))
     reject(dict(CAST, actions=[ITEMS[0], None]))
-    reject(dict(CAST, actions=[SWITCH["actions"][0], ITEMS[2]]))
-    ask(dict(CAST, actions=[SWITCH["actions"][0], None]),
-        lambda r: r["inventory"] == [EMPTY | bag for bag in stock] and ITEMS[3] in r["legal"][0])
+    reject(dict(CAST, actions=[SWITCH["actions"][0], None]))
+    reject(SWITCH)  # a blind voluntary switch and a forced entry are not a double switch
+    ask(dict(CAST, actions=[SWITCH["actions"][0], ITEMS[2]]),
+        lambda r: r["phase"] == "turn" and r["legal"][1] == [WAIT]
+        and r["inventory"] == [EMPTY | bag for bag in stock] and ITEMS[3] in r["legal"][0])
+    reject(CAST)
+    ask(dict(CAST, actions=[SKILL, WAIT]), lambda r: r["inventory"][1]["300750"] == 1)
+    # The two different commitments are indistinguishable to the new actor.
+    ask(dict(START, teams=[[4661, *LEFT[1:]], RIGHT], inventory=stock))
+    ask(CAST)
+    ask(dict(CAST, actions=[SWITCH["actions"][0], SKILL]),
+        lambda r: r["phase"] == "turn" and r["legal"][1] == [WAIT]
+        and r["inventory"] == [EMPTY | bag for bag in stock] and SKILL in r["legal"][0])
+    ask(SKIP, lambda r: r["phase"] in ("turn", "replace", "done") and r["ok"])
     ask(dict(START, inventory=stock, limit=1))
     ask(dict(CAST, actions=[ITEMS[3], ITEMS[1]]),
         lambda r: r["phase"] == "done" and r["legal"] == [[], []] and

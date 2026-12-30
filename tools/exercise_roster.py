@@ -264,9 +264,9 @@ def _teams(control, rng, view):
 
 def _team_command(b, side, rng, first_case):
     actions = b.actions(side)
-    if b.pending:
+    if side in b.pending or b.committed(side):
         return actions[0] if first_case else rng.choice(actions)
-    if first_case and b.turn == 1:
+    if first_case and b.turn == 1 and not b.pending:
         return (10390, 38567)[side]
     switches = [a for a in actions if str(a).startswith('switch:')]
     if switches and (b.turn == 2 or rng.randrange(10) == 0):
@@ -296,6 +296,7 @@ def team_game(index, *, seed=17, rules_version=CURRENT_RULES, steps=24, with_ite
         b = game.battle
         _check(b, game.opening_trace)
         stage = 'step'
+        locked = {}
         while not b.done and row['steps'] < steps:
             commands = [_team_command(b, s, rng, control) for s in (0, 1)]
             pending = b.pending
@@ -306,6 +307,16 @@ def team_game(index, *, seed=17, rules_version=CURRENT_RULES, steps=24, with_ite
             row['auto_replacements'] += sum(x['phase'] == '自动补位' and 'hook' not in x
                                              for x in trace['timeline'])
             for side, command in enumerate(commands):
+                if pending and side not in pending and b.blind_replacement:
+                    if b.committed(side):
+                        locked.setdefault(side, command)
+                    else:
+                        locked.pop(side, None)
+                    command = 'wait'
+                elif not pending:
+                    command = locked.pop(side, command)
+                else:
+                    locked.pop(side, None)
                 if str(command).startswith('switch:'):
                     slot = int(command[7:])
                     _require(b.teams[side][slot].entries > entries[side][slot], '切换后未实际登场')

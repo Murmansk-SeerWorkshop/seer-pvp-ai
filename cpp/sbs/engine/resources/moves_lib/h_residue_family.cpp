@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 
 //
@@ -99,7 +100,17 @@ EffectResult effect_508_next_hit_flat_reduce(BattleContext* ctx, const EffectArg
     const int amount = args.int_args[2];
     EFFECT_ARG_GUARD(self >= 0 && self <= 1, 508, args, "owner 越界");
     EFFECT_ARG_GUARD(amount > 0, 508, args, "需要 减免点数 > 0");
-    // "下次"=一次性别忘消费（811 同款结构；n>0 固定，无累计 watcher）。
+    // 混沌之眼指定“下回合”。与 1171 相同，在下一轮写入当轮点数减伤。
+    const int slot = ctx->executing_skill_slot(self);
+    if (slot >= 0 && ctx->getPet(self).skills[slot].id == 34775) {
+        register_next_rounds_effect(ctx, State::BATTLE_ROUND_START, self, 508, 1, {self, amount},
+            [](BattleContext* c, const EffectArgs& a) {
+                c->ws.damage_reduce_flat[a.int_args[0]][0] += a.int_args[1];
+                return EffectResult::kOk;
+            });
+        return EffectResult::kOk;
+    }
+    // 其他载体保留原来的一次性减伤。
     auto consumed = std::make_shared<bool>(false);
     ctx->register_damage_effect(
         DamagePhase::REDUCE_FLAT, self, DamageEffectCategory::MITIGATE,

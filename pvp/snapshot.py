@@ -27,6 +27,9 @@ def fork(b, seed):
     new.party = [p.copy() for p in b.party]
     new.index = b.index.copy()
     new.previous = b.previous.copy()
+    if b._commitment:
+        side, owner, command = b._commitment
+        new._commitment = (side, new.front(side), command) if owner is b.front(side) else None
     new.log = []
     new.opening = b.opening[:]
     for side in (0, 1):

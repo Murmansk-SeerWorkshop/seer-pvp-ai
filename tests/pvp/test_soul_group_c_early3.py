@@ -1,5 +1,6 @@
 """Carrier events, sure-hit and damage queries in the rule-5 C group."""
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp import soul_group_c as group, soul_group_c_early as early
 from pvp.engine import Battle
@@ -34,7 +35,7 @@ class FlowerCarriers(unittest.TestCase):
             b.step(27949, 36147)
             amount = b.party[0]['群辉伤害'] // 5
             self.assertGreater(amount, 0)
-            b.step('switch:0', 'wait')
+            b.step('switch:0', b.actions(1)[0])
             u, v = b.front(0), b.front(1)
             group.carrier_enter(b, u, v)
             c = b.execute(u, 25534, True)
@@ -95,7 +96,7 @@ class FlowerCarriers(unittest.TestCase):
                     b, owner, v = _handoff(mark, stacks=2)
                     self.assertTrue(owner.out)
                     self.assertEqual(b.pending, (0,))
-                    b.step('switch:'+str(slot), 'wait')
+                    b.step('switch:'+str(slot), b.actions(1)[0])
                     u = b.front(0)
                     early.carrier_enter(b, u, v)
                     early.carrier_enter(b, u, v)
@@ -112,7 +113,7 @@ class FlowerCarriers(unittest.TestCase):
     def test_status_skill_spends_once_on_attempt_with_cover(self):
         for flags in ({'invalid': True}, {'missed': True}, {}):
             b, _, v = _handoff(1588)
-            b.step('switch:0', 'wait')
+            b.step('switch:0', b.actions(1)[0])
             u = b.front(0)
             early.carrier_enter(b, u, v)
             v.cover = 45
@@ -124,7 +125,7 @@ class FlowerCarriers(unittest.TestCase):
 
     def test_expulsion_loses_pending_bonus_and_stale_cast_cannot_harm_a_replacement(self):
         b, _, v = _handoff()
-        b.step('switch:1', 'wait')
+        b.step('switch:1', b.actions(1)[0])
         u = b.front(0)
         early.carrier_enter(b, u, v)
         stale = _cast(u, v)
@@ -140,7 +141,7 @@ class FlowerCarriers(unittest.TestCase):
     def test_source_validation_version_and_no_damage_record(self):
         for changed in ('standard', 'legacy', 'eid', 'wrong_previous', 'zero'):
             b, owner, v = _handoff(record=0 if changed == 'zero' else 500)
-            b.step('switch:1', 'wait')
+            b.step('switch:1', b.actions(1)[0])
             u = b.front(0)
             if changed == 'standard':
                 b.experimental = False
@@ -189,7 +190,7 @@ class FlowerCarriers(unittest.TestCase):
 
     def test_reflected_first_layer_stops_after_successor_falls(self):
         b, _, v = _handoff(1588, stacks=2)
-        b.step('switch:0', 'wait')
+        b.step('switch:0', b.actions(1)[0])
         u = b.front(0)
         early.carrier_enter(b, u, v)
         v.give('弹粉', 1)
@@ -296,6 +297,7 @@ class SealSwitchAndAccuracy(unittest.TestCase):
         b.switch(0, 0)
         b.damage(b.front(1), b.front(0), b.front(0).hp, '真实')
         b.resolve_ko()
+        finish_replacement(b)
         self.assertEqual(b.front(0).turn, 3)
         self.assertEqual(b.front(0).charges['永昌玺'], 4)
 

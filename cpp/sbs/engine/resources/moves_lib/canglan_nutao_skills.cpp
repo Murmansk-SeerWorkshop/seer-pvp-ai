@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 怒涛·沧岚（神谕 3740）技能组（精灵王线批 A，2026-09-24）
 //
@@ -237,6 +238,11 @@ EffectResult effect_1232_reverse_mirror(BattleContext* ctx, const EffectArgs& ar
     return EffectResult::kOk;
 }
 
+// 逆魂的护盾额外效果依赖有效护盾，三滴蚀砚之泪时暂停（词条 284、373）。
+bool grip_shield_disabled(BattleContext* ctx, int owner) {
+    return ctx->getPet(owner).id == 4163 && nutao_tears(ctx, 1 - owner) >= 3;
+}
+
 // ── 1326 —— 全属性+{0}，护盾状态时翻倍（强化技，choose 期数据驱动为先制前的选择效果）──
 EffectResult effect_1326_buff_shield_double(BattleContext* ctx, const EffectArgs& args) {
     if (!ctx || !args.int_args || args.int_count < 3) {
@@ -245,7 +251,7 @@ EffectResult effect_1326_buff_shield_double(BattleContext* ctx, const EffectArgs
     const int owner = args.int_args[0];
     const int delta = args.int_args[2];
     int boost = delta;
-    if (ctx->getPet(owner).shield_bank_.total() > 0) {
+    if (ctx->getPet(owner).shield_bank_.total() > 0 && !grip_shield_disabled(ctx, owner)) {
         boost *= 2;
     }
     if (!g_core || !g_core->stat_change) {
@@ -312,6 +318,7 @@ EffectResult effect_1751_shield_with_deathrattle(BattleContext* ctx, const Effec
                     && wctx->getPet(owner).shield_bank_.total() > 0) {
                     return false;   // 还有别的盾在（含自己的没破）→ 不结算
                 }
+                if (grip_shield_disabled(wctx, owner)) return true;
                 if (!g_core || !g_core->fixed_damage) {
                     return false;
                 }

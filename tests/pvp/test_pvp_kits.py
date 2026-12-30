@@ -1,5 +1,6 @@
 """Concrete effects of the high-usage lineup, including threshold and timing cases."""
 import unittest
+from tests.pvp import finish_replacement
 from pvp import Battle
 from pvp.catalog import effectiveness
 
@@ -332,6 +333,7 @@ class Guardian(unittest.TestCase):
         b.damage(v, u, 4000, '真实')
         b.resolve_ko()
         self.assertEqual(u.memory['辛'], 0)
+        finish_replacement(b)
         w = b.front(0)
         for turn in (2, 3, 4):
             b.turn = turn

@@ -1,5 +1,6 @@
 """Regression tests for real-world anchors and spurious simulated victories."""
 import unittest
+from tests.pvp import finish_replacement
 from pvp import Battle
 
 
@@ -24,6 +25,7 @@ class Boundaries(unittest.TestCase):
             b.start()
             self.assertTrue(u.out)
             if bench:
+                finish_replacement(b)
                 self.assertEqual((b.front(0).uid,b.front(0).turn,b.front(0).stay),(3432,2,1))
                 self.assertTrue(b.actions(0))
             else:
@@ -49,6 +51,7 @@ class Boundaries(unittest.TestCase):
                 self.assertTrue(b.teams[1][0].out)
                 self.assertFalse(b.done)
                 self.assertEqual(len(b.teams[0]),1)
+                finish_replacement(b)
                 self.assertEqual(b.front(1).uid,3432)
 
     def test_replacement_hazard_can_end_or_continue_battle(self):
@@ -61,7 +64,8 @@ class Boundaries(unittest.TestCase):
                 b.resolve_ko()
                 if bench:
                     self.assertEqual(b.actions(1), ['switch:1', 'switch:2'])
-                    b.step('wait', 'switch:1')
+                    b.step(b.actions(0)[0], 'switch:1')
+                finish_replacement(b)
                 self.assertTrue(b.teams[1][1].out)
                 if bench:
                     self.assertFalse(b.done)
@@ -77,6 +81,7 @@ class Boundaries(unittest.TestCase):
         b.ko(b.front(0),v)
         b.resolve_ko()
         self.assertFalse(b.done)
+        finish_replacement(b)
         self.assertEqual((b.front(1).lead,b.front(1).hp,b.front(1).reserve),('钺',70,None))
 
 

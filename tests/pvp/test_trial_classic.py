@@ -1,6 +1,7 @@
 """Rule 11. Signed variants of basic techniques across different learnsets."""
 
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp import Battle, attack_rules, registry, trial_effects
 from pvp.catalog import loadout, skill
@@ -123,6 +124,7 @@ class EarlyTables(unittest.TestCase):
         v.hp = 0
         trial_effects.verdict(b, c, True)
         b.resolve_ko()
+        finish_replacement(b)
         self.assertTrue(b.front(1).value('封属'))
         self.assertFalse(u.charges['击败后继910'])
 

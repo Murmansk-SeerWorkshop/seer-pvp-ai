@@ -68,9 +68,9 @@ def choose_team(label, default, *, experimental):
 
 def select(b, side):
     options = b.actions(side)
-    if b.pending and len(options) == 1:
+    if (b.pending or b.committed(side)) and len(options) == 1:
         return options[0]
-    print('\n' + LABELS[side] + ('选择补位' if b.pending else '选招'))
+    print('\n' + LABELS[side] + ('选择补位' if side in b.pending else '提前锁招' if b.pending else '选招'))
     for i, command in enumerate(options, 1):
         print(f'  {i}. {describe(b, side, command)}')
     while True:
@@ -118,7 +118,7 @@ def play(m, auto, trace=False):
         if d is None:
             break
         first = None
-        if not auto and b.rules_version >= 6 and all(str(cmd).startswith('switch:') for cmd in (a, d)):
+        if not auto and b.rules_version >= 6 and len(b.pending) != 1 and all(str(cmd).startswith('switch:') for cmd in (a, d)):
             fallback = b.pending[0] if b.pending else b.order[1]
             while True:
                 answer = input(f'双换顺序  1 我方先  2 对方先  回车未知（暂按{LABELS[fallback]}先换） > ').strip()

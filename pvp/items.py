@@ -79,7 +79,8 @@ def remaining(b, side):
 
 
 def available(b, side):
-    if b.rules_version >= 5 and not b.pending and not b.done and b.front(side).hp:
+    if (b.rules_version >= 5 and (not b.pending or b.blind_replacement)
+            and not b.done and b.front(side).hp and not b.committed(side)):
         return [cmd for cmd in COMMANDS if b.party[side].get(cmd, 0) > 0]
     return []
 

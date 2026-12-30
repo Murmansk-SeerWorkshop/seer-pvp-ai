@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 精灵专属粉转真协调：库坦 1737 / 启灵元神 1531 / 圣谕邪魇 2077（场景 052）。
 //
@@ -70,7 +71,7 @@ EffectResult effect_1737_pp_fixed_with_true(BattleContext* ctx, const EffectArgs
 //   Args = [owner, target, {0}=回合数, {1}=数值, {2}=伤害档（0=固定伤害）]。
 // ★ 逐回合触发：注册一条**回合类效果**到"每回合使用技能"时点（先/后出手各一格，
 //   同一位玩家当回合只会在其中一格出手 → 只触发一次，见 FSM 的 first/second_mover 分派）。
-// ★ 粉转真判据同 1737（**免疫型**）。
+// 27020 沿用免疫型判据。27437 写的是“未受到”，护罩吸收全部固伤也算。
 constexpr int kShenshenFixedTicks = 1531;
 
 EffectResult effect_1531_tick(BattleContext* ctx, const EffectArgs& args) {
@@ -88,14 +89,12 @@ EffectResult effect_1531_tick(BattleContext* ctx, const EffectArgs& args) {
         g_core->deal_true_damage(ctx,target,max_hp_of(ctx,owner)*amount/100,owner);
         return EffectResult::kOk;
     }
-    if (g_core && g_core->deal_pink_damage) {
-        g_core->deal_pink_damage(ctx, target, amount, DamageKind::FIXED, owner);
-    }
+    if (!g_core || !g_core->deal_pink_damage) return EffectResult::kOk;
+    g_core->deal_pink_damage(ctx, target, amount, DamageKind::FIXED, owner);
     const PinkDamageResolved& r = ctx->resolvedPink;
-    // 仅神之束缚有额外神罚。
-    if (args.int_count < 5 || !args.int_args[4]) return EffectResult::kOk;
-    if (r.target == target && r.final <= 0 && r.absorbed == 0
-        && g_core && g_core->deal_true_damage) {
+    const int move = args.int_count >= 5 ? args.int_args[4] : 0;
+    const bool fallback = move == 27437 || (move == 27020 && r.absorbed == 0);
+    if (fallback && r.target == target && r.final <= 0 && g_core->deal_true_damage) {
         g_core->deal_true_damage(ctx, target, r.raw, owner);
     }
     return EffectResult::kOk;
@@ -113,13 +112,17 @@ EffectResult effect_1531_round_fixed_with_true(BattleContext* ctx, const EffectA
         return EffectResult::kOk;
     }
     const int pos = ctx->executing_skill_slot(owner);
-    // moves.info 27020 神之束缚独有“若对手免疫则会额外承受真实伤害的神罚”。
-    const bool punish = pos >= 0 && pos < 5 && ctx->getPet(owner).skills[pos].id == 27020;
-    // 先出手/后出手各挂一格：同回合只有一格会以 owner 为 mover 执行 → 只附加一次。
-    register_round_effect(ctx, State::BATTLE_FIRST_SKILL_EFFECT, owner, kShenshenFixedTicks,
-                          rounds, {owner, target, amount, args.int_args[4], int(punish)}, &effect_1531_tick);
-    register_round_effect(ctx, State::BATTLE_SECOND_SKILL_EFFECT, owner, kShenshenFixedTicks,
-                          rounds, {owner, target, amount, args.int_args[4], int(punish)}, &effect_1531_tick);
+    const int move = pos >= 0 && pos < 5 ? ctx->getPet(owner).skills[pos].id : 0;
+    for (State st : {State::BATTLE_FIRST_SKILL_EFFECT, State::BATTLE_SECOND_SKILL_EFFECT}) {
+        // 词条 313：石鬼守护施放当轮已经造成伤害，后手也从本轮计时。
+        if (move == 27437) {
+            register_cast_window<effect_1531_tick>(ctx, st, owner, kShenshenFixedTicks, rounds,
+                                                  {owner, target, amount, args.int_args[4], move});
+        } else {
+            register_round_effect(ctx, st, owner, kShenshenFixedTicks, rounds,
+                                  {owner, target, amount, args.int_args[4], move}, &effect_1531_tick);
+        }
+    }
     return EffectResult::kOk;
 }
 

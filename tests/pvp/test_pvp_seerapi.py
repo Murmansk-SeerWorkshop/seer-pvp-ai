@@ -1,6 +1,7 @@
 """Checks that mechanics actually consume the pinned SeerAPI numbers."""
 import json
 import unittest
+from tests.pvp import finish_replacement
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -203,6 +204,7 @@ class TermSourceTests(unittest.TestCase):
         self.assertEqual(b.front(1).value('禁换'), 1)
         b.step('switch:1', 28091)
         b.step(28318, 28091)
+        finish_replacement(b)
         self.assertEqual((b.front(0).uid, b.front(0).entries), (3788, 2))
         self.assertFalse(b.front(1).value('禁换'))
 

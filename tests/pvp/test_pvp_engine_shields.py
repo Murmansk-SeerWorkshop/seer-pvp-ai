@@ -294,7 +294,7 @@ class SuccessorDefense(unittest.TestCase):
             b.resolve_ko()
             self.assertEqual(b.pending, (0,))
             self.assertEqual(b.party[0]['后继攻击固定减伤'], 2)
-            b.step('switch:2', 'wait')
+            b.step('switch:2', b.actions(1)[0])
             v, u = b.front(0), b.front(1)
             self.assertNotIn('后继攻击固定减伤', b.party[0])
             self.assertFalse(b.teams[0][1].value('后继攻击固定减伤'))
@@ -437,7 +437,7 @@ class SuccessorResistance(unittest.TestCase):
             old.charges['阵亡后继增伤抗'] = 15
             b.ko(u, old)
             b.resolve_ko()
-            b.step('switch:2', 'wait')
+            b.step('switch:2', b.actions(1)[0])
             v = b.front(0)
             self.assertEqual(v.charges['后继伤害抗性'], 15)
             self.assertFalse(b.teams[0][1].charges['后继伤害抗性'])

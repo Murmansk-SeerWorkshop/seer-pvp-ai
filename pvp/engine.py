@@ -28,12 +28,18 @@ class Battle(Effects):
     def __init__(self, left, right, seed=1, *, host=0, limit=50,
                  tie_break='random', turn_end_order='host', audit=False, legacy_replay=False,
                  experimental=False, rules_version=CURRENT_RULES, inventory=None, standby=None,
-                 review_terms=None, equipment=None):
+                 review_terms=None, equipment=None, blind_replacement=None):
         if type(experimental) is not bool or (experimental and legacy_replay):
             raise ValueError('试验模式开关须为布尔值且不可用于旧版回放。')
         if type(rules_version) is not int or not 1 <= rules_version <= CURRENT_RULES:
             raise ValueError('不支持的结算规则版本 rules_version。')
         self.rules_version = 1 if legacy_replay else rules_version
+        # Independent from the effect resolver so old saves keep their original
+        # number and order of inputs even within a single rules version.
+        if blind_replacement is not None and type(blind_replacement) is not bool:
+            raise ValueError('补位模式须为布尔值。')
+        self.blind_replacement = self.rules_version >= 13 and blind_replacement is not False
+        self._commitment = None
         self.experimental = experimental
         if type(host) is not int or host not in (0, 1) or type(limit) is not int or limit < 1:
             raise ValueError('房主方应为 0 或 1，回合上限必须为正整数。')
@@ -362,12 +368,21 @@ class Battle(Effects):
     def choices(self, side):
         return [i for i, x in enumerate(self.teams[side]) if x.hp > 0 and i != self.index[side]]
 
+    def committed(self, side):
+        lock = self._commitment
+        return bool(lock and not self.done and lock[0] == side and
+                    lock[1] is self.front(side) and self.front(side).hp > 0)
+
     def actions(self, side):
         if self.done:
             return []
-        if self.pending:
-            return (['switch:'+str(i) for i in self.choices(side)]
-                    if side in self.pending else ['wait'])
+        if side in self.pending:
+            return ['switch:'+str(i) for i in self.choices(side)]
+        if self.committed(side) or (self.pending and not self.blind_replacement):
+            return ['wait']
+        return self._regular_actions(side)
+
+    def _regular_actions(self, side):
         u = self.front(side)
         options = [mid for mid, n in u.pp.items() if field_rules.unlocked(u, mid)
                    and not trial_actions.locked(self, u, mid)
@@ -1586,7 +1601,10 @@ class Battle(Effects):
         if not during_start and self.turn == self.limit and not self.legacy_replay:
             return
         fallen = tuple(s for s in self.order if not self.front(s).hp)
-        if not self.legacy_replay and any(len(self.choices(s)) > 1 for s in fallen):
+        if self._commitment and self._commitment[0] in fallen:
+            self._commitment = None
+        if not self.legacy_replay and ((self.blind_replacement and len(fallen) == 1)
+                                      or any(len(self.choices(s)) > 1 for s in fallen)):
             self.pending = fallen
             self._at_start = during_start
             self._phase('等待补位')
@@ -1622,6 +1640,10 @@ class Battle(Effects):
 
     def _replace(self, commands, switch_first=None):
         sides, during_start = self.pending, self._at_start
+        if self.blind_replacement and len(sides) == 1:
+            survivor = 1 - sides[0]
+            if not self.committed(survivor):
+                self._commitment = survivor, self.front(survivor), commands[survivor]
         if switch_first is not None:
             sides = switch_first, 1-switch_first
         self.pending, self._at_start = (), False
@@ -1643,6 +1665,7 @@ class Battle(Effects):
         # move initiative. Preserve the old fallback for unknown orders.
         if switch_first is not None and (
                 self.rules_version < 6 or type(switch_first) is not int or switch_first not in (0, 1)
+                or len(self.pending) == 1
                 or not all(isinstance(a, str) and a.startswith('switch:') for a in commands)):
             raise ValueError('仅规则 6 起的双换或双方补位可指定先切换方 0 或 1。')
         for s, cmd in enumerate(commands):
@@ -1656,6 +1679,15 @@ class Battle(Effects):
         if self.pending:
             self._replace(commands, switch_first)
             return self.log[:]
+        if self._commitment:
+            side, _, command = self._commitment
+            valid_owner = self.committed(side)
+            self._commitment = None
+            if valid_owner:
+                # Resolve selection hooks only now, after the entrant has
+                # chosen. Entry locks can cancel the action, never reopen it.
+                action = command if command in self._regular_actions(side) else 'wait'
+                commands = (action, right) if side == 0 else (left, action)
         self._phase('选择技能')
         for s in (0, 1):
             self.front(s).temp['选择技能'] = isinstance(commands[s], int)

@@ -367,7 +367,7 @@ class PartyEffects(unittest.TestCase):
             u.hp = 0
             b.resolve_ko()
             self.assertEqual(count_survivors(p.info() for p in b.teams[0]), 3)
-            b.step('switch:1', 'wait')
+            b.step('switch:1', b.actions(1)[0])
             ally = b.front(0)
             field.team_enter(b, ally)
             self.assertNotIn('黄金万象', ally.marks)

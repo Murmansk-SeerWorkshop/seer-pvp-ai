@@ -1,5 +1,6 @@
 """Hand-computed rules and small, deterministic offline PvP matchups."""
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp.catalog import effectiveness, same_type, stats, scaled, loadout, base_damage
 
@@ -89,6 +90,7 @@ class MatchRules(unittest.TestCase):
         self.assertEqual(self.b.priority(0, 38566), 3)
         self.b.damage(self.c, self.r, 1000, '真实')
         self.b.resolve_ko()
+        finish_replacement(self.b)
         self.assertEqual(self.b.front(0).uid, 4766)
 
     def test_invalid_command_is_atomic_even_if_other_side_would_switch(self):

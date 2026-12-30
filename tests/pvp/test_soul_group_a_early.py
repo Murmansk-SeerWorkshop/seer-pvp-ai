@@ -1,5 +1,6 @@
 """Exercise the group callbacks without depending on central registration."""
 import unittest
+from tests.pvp import finish_replacement
 from unittest.mock import patch
 
 from pvp import registry, soul_group_a as group, soul_group_a_early as souls
@@ -392,6 +393,7 @@ class Rebirth(unittest.TestCase):
         vanished.hp = pending.hp = u.hp = 0
         before = b.rng.getstate()
         b.resolve_ko()
+        finish_replacement(b)
         self.assertIs(b.front(0), living)
         self.assertEqual((vanished.hp, pending.hp, u.hp), (0, 0, 0))
         self.assertEqual(before, b.rng.getstate())
@@ -407,7 +409,7 @@ class Rebirth(unittest.TestCase):
         choose.assert_called_once_with([first, second])
         self.assertEqual(b.pending, (0,))
         self.assertEqual((first.hp, second.hp, living.hp), (0, second.maxhp, living.maxhp))
-        b.step('switch:2', 'wait')
+        b.step('switch:2', b.actions(1)[0])
         self.assertIs(b.front(0), second)
 
     def test_wings_protection_follows_stored_layers_on_return(self):

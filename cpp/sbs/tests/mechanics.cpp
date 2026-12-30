@@ -3,6 +3,7 @@
 // a synthetic wound, shield, identity or stat, only the test copy is changed.
 #include "session.hpp"
 #include <effects/spirit_lifecycle.h>
+#include <nutao_runtime.h>
 #include <wuji_shengwu_runtime.h>
 #include <primitives/battle_primitives.h>
 #include <iostream>
@@ -774,6 +775,135 @@ void equip(Trial& b, int move, int slot = 0, int side = 0, int isolate = 0) {
         found |= !nodes.empty();
     }
     require(found, "isolated term absent: " + std::to_string(isolate));
+}
+
+// SeerAPI 27437, glossary 313. A slower caster also gets the first tick
+// immediately. The following four casts do not recast the guard.
+void petrified_guard_window(const Roster& pool) {
+    for (int foe : {3022, 3406}) {
+        Trial b(pool, 4163, foe);
+        b.large_target(1, 10000);
+        b.turn(2, foe == 3022 ? 1 : 2);
+        require(b.hp(1) == 9700, "guard did not deal 300 on cast");
+        for (int n = 1; n <= 4; ++n) {
+            b.turn(1);
+            require(b.hp(1) == 10000 - 300 * std::min(n + 1, 4),
+                    "guard tick " + std::to_string(n + 1) + " against " + std::to_string(foe));
+        }
+    }
+    Trial idle(pool, 4163);
+    idle.large_target();
+    idle.turn(2);
+    idle.turn();
+    require(idle.hp(1) == 4700, "guard dealt damage without a cast");
+}
+
+void petrified_guard_damage(const Roster& pool) {
+    for (int cover : {0, 100, 300, 400}) {
+        Trial b(pool, 4163);
+        b.large_target();
+        b.pet(1).hood_bank_.add(0, cover, 777, 0);
+        b.turn(2);
+        const int damage = cover == 100 ? 200 : 300;
+        require(b.hp(1) == 5000 - damage && b.pet(1).hood_bank_.total() == std::max(0, cover - 300),
+                "guard fallback with cover " + std::to_string(cover));
+    }
+    Trial other(pool, 3986);
+    other.large_target();
+    equip(other, 27020, 0, 0, 1531);
+    other.pet(1).hood_bank_.add(0, 300, 777, 0);
+    other.turn(0);
+    require(other.hp(1) == 5000, "27437 cover rule leaked to 27020");
+}
+
+void petrified_guard_immunity(const Roster& pool) {
+    for (int move : {27020, 27437}) {
+        Trial b(pool, 4163);
+        b.large_target();
+        equip(b, move, 0, 0, 1531);
+        b.c.grant_immunity(1, ImmunityType::FIXED_DAMAGE, coverage_all(), 0, 3, 0, false,
+                           EffectScope::ON_STAGE, 0, 777);
+        b.turn(0);
+        require(b.hp(1) == 4700, "fixed immunity without true damage " + std::to_string(move));
+    }
+}
+
+// Glossaries 466 and 319. No hit, successful stone and blocked stone
+// exercise three distinct paths, even when a shield takes all the red damage.
+void petrified_guard_response(const Roster& pool) {
+    for (int action : {pass, 20866, 10401}) {
+        Trial b(pool, 4163);
+        b.large_target();
+        if (action != pass) equip(b, action, 0, 1);
+        b.turn(2, action == pass ? pass : 0);
+        require(b.c.has_active_abnormal_status(1, 9) == (action == 10401), "unexpected stone result");
+        require(b.c.ability_levels[0][0] == 0, "guard boosted without a failed stone attempt");
+    }
+    for (int shield : {0, 500}) {
+        Trial b(pool, 4163);
+        b.large_target();
+        equip(b, 10401, 0, 1);
+        if (shield) b.pet().shield_bank_.add(0, shield, 777, 0);
+        b.c.grant_immunity(1, ImmunityType::ANOMALY, coverage_all(), 0, 3, 0, false,
+                           EffectScope::ON_STAGE, 0, 777);
+        b.turn(2, 0);
+        require(!b.c.has_active_abnormal_status(1, 9) && b.c.ability_levels[0][0] == 1 &&
+                b.c.ability_levels[0][2] == 2, "blocked stone must boost once per hit");
+    }
+}
+
+void chaos_eye_window(const Roster& pool) {
+    for (bool skip : {false, true}) {
+        Trial b(pool, 4163);
+        b.large_target();
+        equip(b, 34775);
+        equip(b, 10401, 0, 1);
+        b.turn(0, 0);
+        require(b.hp() < b.max_hp(), "chaos eye reduced the incoming hit on its cast turn");
+        const int hp = b.hp();
+        b.turn(pass, skip ? pass : 0);
+        require(b.hp() == hp, "chaos eye missing next-round reduction");
+        b.turn(pass, 0);
+        require(b.hp() < hp, "chaos eye persisted past the next round");
+    }
+    Trial swap(pool, 4163);
+    swap.large_target();
+    equip(swap, 34775);
+    equip(swap, 10401, 0, 1);
+    swap.turn(0);
+    swap.turn(swap_to(1), 0);
+    require(swap.hp() < swap.max_hp(), "chaos eye reduction transferred to a teammate");
+}
+
+// Glossaries 284 and 371–373. The shield is still stored while disabled.
+void grip_shield_effects(const Roster& pool) {
+    for (int tears : {2, 3}) {
+        for (int move : {0, 1}) {
+            Trial b(pool, 4163);
+            b.large_target();
+            b.pet().shield_bank_.add(0, 400, 777, 0);
+            nutao_add_tears(&b.c, 1, tears);
+            b.turn(move);
+            require(b.pet().shield_bank_.total() == 400, "tears erased shield points");
+            if (move == 0) {
+                require(b.count(EventType::EVENT_TAKE_PINK_DAMAGE, 1, 280) == (tears < 3),
+                        "unexpected soul drain under tears");
+                if (tears == 3)
+                    require(b.count(EventType::EVENT_TAKE_PINK_DAMAGE, 1, 60) == 1 &&
+                            !b.c.has_active_abnormal_status(1, 9), "unshielded soul branch");
+            } else {
+                require(b.c.ability_levels[0][0] == (tears < 3 ? 2 : 1), "shield boost under tears");
+            }
+        }
+        Trial fifth(pool, 4163);
+        fifth.large_target();
+        fifth.turn(4);
+        const int before = fifth.hp(1);
+        nutao_add_tears(&fifth.c, 1, tears);
+        require(consume_shield(&fifth.c, 0, 400) == 400, "missing fifth shield");
+        fifth.c.event_center_.drain(&fifth.c, fifth.c.roundCount);
+        require(before - fifth.hp(1) == (tears < 3 ? 200 : 0), "unexpected fifth shield break");
+    }
 }
 
 // Isolate each recovery clause on a neutral, unmarked carrier. A real skill
@@ -2526,6 +2656,12 @@ int main(int argc, char** argv) {
             }
         };
         test("349 control", butterfly_first_two);
+        test("27437 window", petrified_guard_window);
+        test("27437 damage", petrified_guard_damage);
+        test("27437 immunity", petrified_guard_immunity);
+        test("27437 response", petrified_guard_response);
+        test("34775", chaos_eye_window);
+        test("4163 shield", grip_shield_effects);
         test("349 survival", butterfly_lethal);
         test("349 reserve", butterfly_bench);
         test("349 replacement", butterfly_replacement);

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <server/legal_actions.h>
 
@@ -89,11 +90,10 @@ LegalActions compute_legal_actions(const BattleContext& ctx, int player) {
     if (!waiting) {
         prospective = true;
     } else if (ctx.currentState == State::CHOOSE_AFTER_DEATH) {
-        // ⚠️ 死亡换宠期只等"场上精灵倒了"的那一方，判据不能都用 current_player_id_：
-        //   谁的宠物倒了谁换，照 current_player_id_ 提示会让健康一侧去换、败方永不换。
+        // AstraSeer: the surviving seat chooses from its own menu before
+        // the forced switch. It does not submit a death switch to the FSM.
         if (!player_must_switch_pet(ctx, player)) {
-            out.reason = "your_on_stage_pet_is_alive";
-            return out;
+            prospective = true;
         }
     } else if (ctx.current_player_id_ != player) {
         prospective = true;

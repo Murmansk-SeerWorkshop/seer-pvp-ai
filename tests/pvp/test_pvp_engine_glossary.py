@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp.engine import Battle
 from pvp.session import Match
@@ -434,7 +435,7 @@ class FinalWings(unittest.TestCase):
         self.assertFalse(b.done)
         self.assertNotIn('settlement_alive', b.snapshot())
         self.assertEqual(b.actions(0), ['switch:1', 'switch:2'])
-        b.step('switch:1', 'wait')
+        b.step('switch:1', b.actions(1)[0])
         self.assertIs(b.front(0), fallen)
         self.assertGreater(live.hp, 0)
 
@@ -833,7 +834,7 @@ class FieldWindows(unittest.TestCase):
         self.assertFalse(u.memory['辛'])
         self.assertNotIn('辛之印记', b.party[0])
         b.resolve_ko()
-        b._finish_turn()
+        finish_replacement(b)
         self.assertEqual(b.front(1).uid, 3711)
         self.assertEqual(b.party[0]['辛之印记'], 4)
         for kind in ('固定', '百分比'):
@@ -924,7 +925,7 @@ class OperationBoundaries(unittest.TestCase):
         with patch.object(b, 'trigger', lethal_start):
             b.step(b.actions(0)[0], b.actions(1)[0])
             self.assertEqual(b.pending, (1,))
-            b.step('wait', 'switch:1')
+            b.step(b.actions(0)[0], 'switch:1')
             b.step(b.actions(0)[0], b.actions(1)[0])
         self.assertEqual(calls, [4766])
         self.assertEqual(b.turn, 2)
@@ -1171,6 +1172,7 @@ class Exposure(unittest.TestCase):
                 self.assertEqual((v.maxhp, v.memory['消逝']), (0, 1))
                 self.assertNotIn(key, b.party[1])
                 self.assertNotIn(v, list(b.members(1)))
+                finish_replacement(b)
                 self.assertEqual(b.front(1).uid, 3432)
 
     def test_no_vanish_on_relay_or_active_withdrawal(self):

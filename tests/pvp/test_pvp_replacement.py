@@ -1,5 +1,6 @@
 """Replacement is a decision between turns, never a free attack or an extra tick."""
 import unittest
+from tests.pvp import finish_replacement
 from unittest.mock import patch
 
 from pvp import Battle, trial_effects
@@ -80,7 +81,7 @@ class TrialBoundaries(unittest.TestCase):
             self.assertEqual(b.pending, (1,))
             self.assertEqual([e['net_loss'] for e in b.ledger.report(b)['events']], [200, 199])
             self.assertEqual(self.exits, [(2724, 4861, '阵亡', 0)])
-            b.step('wait', 'switch:1')
+            b.step(b.actions(0)[0], 'switch:1')
         self.assertEqual(actions, [(u, v, '行动结束')])
         self.assertEqual(len(self.exits), 1)
         self.assertEqual((b.turn, b.front(1).uid), (2, 3577))
@@ -109,7 +110,8 @@ class TrialBoundaries(unittest.TestCase):
                 b.ko(b.enemy(unit), unit)
 
         with patch.object(b, '_bind_entry', lethal):
-            b.step('switch:1', 'wait')
+            b.step('switch:1', b.actions(1)[0])
+        finish_replacement(b)
         self.assertEqual(self.exits[1:], [(2724, 3586, '阵亡', 0)])
         self.assertEqual((b.front(0).uid, self.ends), (3577, []))
 
@@ -246,7 +248,7 @@ class Displacement(unittest.TestCase):
                     self.assertEqual((v.lead, v.hp, v.pp[38567], v.entries), ('御', 1, 2, 1))
                     self.assertFalse(b.pending)
             self.assertEqual(b.pending, (1,))
-            b.step('wait', 'switch:2')
+            b.step(b.actions(0)[0], 'switch:2')
         self.assertEqual(seen, [('击败判定', '钺', False), ('击败判定', '御', True)])
         self.assertEqual(b.front(1).uid, 3577)
 
@@ -331,7 +333,9 @@ class NextEntryHealth(unittest.TestCase):
                 if manual:
                     self.assertEqual(b.pending, (1,))
                     self.assertEqual(b.party[1][self.key], 26)
-                    b.step('wait', 'switch:1')
+                    b.step(b.actions(0)[0], 'switch:1')
+                else:
+                    finish_replacement(b)
                 incoming = b.front(1)
                 self.assertEqual((incoming.uid, incoming.maxhp, incoming.hp), (2724, 740, 500))
                 self.assertNotIn(self.key, b.party[1])
@@ -440,10 +444,10 @@ class KnockoutEntryEffects(unittest.TestCase):
         # Planning probes may spend the marks only on their own copy.
         saved = b.snapshot(), b.rng.getstate()
         child = fork(b, 7)
-        child.step('wait', 'switch:1')
+        child.step(child.actions(0)[0], 'switch:1')
         self.assertEqual((child.front(1).maxhp, child.front(1).hp), (1069, 672))
         self.assertEqual((b.snapshot(), b.rng.getstate()), saved)
-        b.step('wait', 'switch:1')
+        b.step(b.actions(0)[0], 'switch:1')
         self.assertEqual((b.front(1).maxhp, b.front(1).hp, u.hp), (1069, 672, 1101))
         report = b.ledger.report(b)
         self.assertEqual([(e['kind'], e['net_loss']) for e in report['events']],
@@ -477,7 +481,8 @@ class KnockoutEntryEffects(unittest.TestCase):
         b.ko(u, v)
         b.drain_next_entry(v, 3)
         b.resolve_ko()
-        b.step('wait', 'switch:1')
+        b.step(b.actions(0)[0], 'switch:1')
+        finish_replacement(b)
         self.assertIs(b.front(1), last)
         self.assertEqual((injured.hp, u.hp, last.hp), (0, 220, last.maxhp))
         self.assertNotIn(self.drain, b.party[1])
@@ -504,6 +509,7 @@ class KnockoutEntryEffects(unittest.TestCase):
         self.assertTrue(b.reduce_next_entry_hp_fraction(v, 3))
         self.assertTrue(b.drain_next_entry(v, 2))
         b.resolve_ko()
+        finish_replacement(b)
         incoming = b.front(1)
         self.assertEqual((incoming.maxhp, incoming.hp, u.hp), (667, 100, 50))
         report = b.ledger.report(b)
@@ -522,7 +528,7 @@ class KnockoutEntryEffects(unittest.TestCase):
         b.resolve_ko()
         self.assertFalse(b.drain_next_entry(v, 3))
         self.assertFalse(b.reduce_next_entry_hp_fraction(v, 2))
-        b.step('wait', 'switch:1')
+        b.step(b.actions(0)[0], 'switch:1')
         self.assertIs(b.front(1), paired)
         self.assertEqual((paired.lead, paired.hp, paired.reserve), ('钺', 1000, None))
         self.assertEqual((u.hp, b.turn, spare.entries), (55, 2, 0))
@@ -782,6 +788,7 @@ class Replacement(unittest.TestCase):
         b = Battle([dict(uid=4950, panel={'hp': 1000}), 3432, 3586, 4766, 4946, 4422],
                    [dict(uid=3586, panel={'hp': 1}), 3432])
         b.step(38567, 26056)
+        finish_replacement(b)
         self.assertEqual(len(b.teams[0]), 6)
         self.assertEqual(b.choices(0), [1, 2, 3, 4, 5])
         self.assertNotIn('switch:6', b.actions(0))
@@ -814,6 +821,8 @@ class Replacement(unittest.TestCase):
                 b = Battle([4510, 4676], [dict(uid=3586, panel={'spe': 999})],
                            seed=42, legacy_replay=legacy)
                 b.step(28318, other)
+                if not legacy:
+                    finish_replacement(b)
                 self.assertEqual((b.turn, b.front(0).uid), (2, 4676))
                 self.assertTrue(b.front(1).value('迷梦'))
                 self.assertEqual(b.front(1).info()['effects']['迷梦']['left'], turns)
@@ -824,7 +833,7 @@ class Replacement(unittest.TestCase):
         b = Battle([actor, 3586, 4766], [3586], seed=42)
         b.step(19473, 26056)
         self.assertEqual(b.pending, (0,))
-        b.step('switch:1', 'wait')
+        b.step('switch:1', b.actions(1)[0])
         self.assertEqual((b.turn, b.front(0).shield), (2, 500))
         self.assertTrue(b.front(1).value('封属'))
         self.assertEqual(b.front(1).info()['effects']['封属']['left'], 3)
@@ -851,6 +860,7 @@ class Replacement(unittest.TestCase):
                 u.give('增伤', turns, .5)
                 b.front(1).hp = 0
                 b.resolve_ko()
+                finish_replacement(b)
                 self.assertEqual(bool(u.status), turns == 2)
                 self.assertNotIn('增伤', u.effects)
 
@@ -859,8 +869,9 @@ class Replacement(unittest.TestCase):
         b = Battle([3613], [dict(uid=4422, panel={'hp': 1}), 4930], seed=42)
         b.front(0).hp -= 7  # Actual recovery supplies the lethal damage on the first hit.
         b.step(26131, 28090)
-        self.assertEqual((b.turn, b.front(1).uid), (2, 4930))
         self.assertTrue(any('免疫沉默' in s for s in b.log))
+        finish_replacement(b)
+        self.assertEqual((b.turn, b.front(1).uid), (2, 4930))
         self.assertIn('麻痹', b.front(0).status)
 
     def test_vacancy_only_exposes_legal_bench_and_does_not_consume_next_move(self):
@@ -868,20 +879,57 @@ class Replacement(unittest.TestCase):
         m.play(38567, 28318)
         b = m.battle
         self.assertEqual(b.actions(1), ['switch:1', 'switch:2'])
-        self.assertEqual(b.actions(0), ['wait'])
+        self.assertIn(38567, b.actions(0))
         self.assertIn('补位', describe(b, 1, 'switch:2'))
         before = b.snapshot(), b.rng.getstate(), b.log[:]
         self.assertEqual(set(b.actions(1)), {'switch:1', 'switch:2'})
-        for args in [(38567, 'switch:2'), ('wait', 'switch:0'), ('wait', 'wait')]:
+        for args in [(-1, 'switch:2'), (38567, 'switch:0'), ('wait', 'wait')]:
             with self.assertRaises(ValueError):
                 m.play(*args)
         self.assertEqual(before, (b.snapshot(), b.rng.getstate(), b.log))
         self.assertEqual(len(m.steps), 1)
-        m.play('wait', 'switch:2')
+        m.play(38567, 'switch:2')
         self.assertEqual((b.turn, b.index, b.front(1).stay), (2, [0, 2], 0))
         self.assertIn(26056, b.actions(1))
-        self.assertIn(38567, b.actions(0))
+        self.assertEqual(['wait'], b.actions(0))
         self.assertEqual(b.front(0).pp[38567], 4)
+        with self.assertRaises(ValueError):
+            m.play(38567, 26056)
+        m.play('wait', 26056)
+        self.assertEqual(b.front(0).pp[38567], 3)
+        self.assertFalse(b.committed(0))
+
+    def test_last_reserve_both_seats_and_fork_keep_survivor_locked(self):
+        for side in (0, 1):
+            teams = [[3586], [4510, 3586]]
+            b = Battle(*teams[::1-2*side], seed=42)
+            b.front(1-side).hp = 0
+            b.resolve_ko()
+            self.assertEqual(b.actions(1-side), ['switch:1'])
+            self.assertIn(26056, b.actions(side))
+            before = b.front(side).pp[26056]
+            b.step(*[26056, 'switch:1'][::1-2*side])
+            self.assertEqual(b.actions(side), ['wait'])
+            c = fork(b, 42)
+            self.assertEqual(c.actions(side), ['wait'])
+            self.assertIn(26056, c.actions(1-side))
+            c.step(*['wait', 26056][::1-2*side])
+            self.assertLess(c.front(side).pp[26056], before)
+            self.assertLess(c.front(1-side).pp[26056], before)
+            self.assertEqual(b.front(side).pp[26056], before)
+            self.assertTrue(b.committed(side))
+
+    def test_item_and_voluntary_switch_run_only_when_both_have_chosen(self):
+        for action in ('item:300701', 'switch:1'):
+            b = Battle([3586, 3432], [4510, 3586], seed=42, inventory=[{300701: 1}, {}])
+            b.front(1).hp = 0
+            b.resolve_ko()
+            b.step(action, 'switch:1')
+            self.assertEqual((b.index, b.party[0]['item:300701']), ([0, 1], 1))
+            self.assertEqual(b.actions(0), ['wait'])
+            b.step('wait', 26056)
+            self.assertEqual(b.index[0], int(action == 'switch:1'))
+            self.assertEqual(b.party[0]['item:300701'], int(action == 'switch:1'))
 
     def test_simultaneous_ko_all_choices_validated_before_any_entry(self):
         b = Battle([3586, 3432, 4766], [3586, 4766, 3432])
@@ -901,10 +949,11 @@ class Replacement(unittest.TestCase):
         b.front(1).memory['荒古之慑'] = 1
         b.front(1).hp = 0
         b.resolve_ko()
-        self.assertEqual(b.actions(0), ['wait'])
-        b.step('wait', 'switch:1')
+        self.assertNotEqual(b.actions(0), ['wait'])
+        b.step(b.actions(0)[0], 'switch:1')
         self.assertTrue(b.teams[1][1].out)
         self.assertEqual(b.actions(1), ['switch:2', 'switch:3'])
+        self.assertEqual(b.actions(0), ['wait'])
         b.step('wait', 'switch:3')
         self.assertEqual((b.turn, b.front(0).stay, b.front(1).uid), (2, 1, 3586))
         b.start()
@@ -919,7 +968,7 @@ class Replacement(unittest.TestCase):
         b.turn += 1
         b.start()
         self.assertEqual(b.actions(0), ['switch:1', 'switch:2'])
-        b.step('switch:2', 'wait')
+        b.step('switch:2', b.actions(1)[0])
         self.assertEqual((b.turn, b.front(0).stay, b.front(1).stay), (2, 1, 2))
         self.assertIn(29046, b.actions(0))
 

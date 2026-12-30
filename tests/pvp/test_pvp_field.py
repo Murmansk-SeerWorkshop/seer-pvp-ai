@@ -1,5 +1,6 @@
 """Teams, support and move effects outside the six most played species."""
 import unittest
+from tests.pvp import finish_replacement
 from pvp import Battle
 from tests.pvp.test_pvp_kits import duel, unit
 
@@ -318,6 +319,7 @@ class Mystic(unittest.TestCase):
         self.assertEqual((u.hp, v.memory['蚩庸之锁']), (0,3))
         self.assertEqual(v.stage('acc'), -3)
         b.resolve_ko()
+        finish_replacement(b)
         w = b.front(0)
         self.assertEqual((w.shield,w.cover), (1500,1500))
         b.turn += 1
@@ -505,7 +507,7 @@ class Forest(unittest.TestCase):
         b.damage(v, u, 4000, '真实')
         b.resolve_ko()
         self.assertEqual(b.actions(0), ['switch:1', 'switch:2'])
-        b.step('switch:1', 'wait')
+        b.step('switch:1', b.actions(1)[0])
         first = b.front(0)
         self.assertEqual((first.shield, first.cover, first.maxhp), (500,500,3500))
         self.assertEqual(b.turn, 2)
@@ -593,9 +595,10 @@ class Constellation(unittest.TestCase):
         u, v = b.front(0), b.front(1)
         b.damage(v,u,1500,'真实')
         b.resolve_ko()
+        finish_replacement(b)
         w = b.front(0)
         self.assertEqual(b.party[0]['星执者'],1200)
-        b.turn += 1
+        # The explicit replacement already advanced the turn.
         b.start()
         self.assertTrue(b.inflict(v,w,'麻痹'))
         self.assertIn('星赐',w.status)
@@ -651,6 +654,7 @@ class Captain(unittest.TestCase):
         b.execute(u,28318,False)
         self.assertEqual(u.hp,0)
         b.resolve_ko()
+        finish_replacement(b)
         self.assertEqual((w.hp,w.pp[38536]),(w.maxhp,20))
         b.turn += 1
         b.start()

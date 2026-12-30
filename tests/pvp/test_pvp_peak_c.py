@@ -1,5 +1,6 @@
 """Boundary and timing checks for eight peak loadouts, independent of parameter lookups."""
 import unittest
+from tests.pvp import finish_replacement
 
 from pvp import Battle
 from pvp.state import Cast
@@ -172,6 +173,7 @@ class PeakTiming(unittest.TestCase):
         b.damage(v, u, 1200, '真实')
         b.resolve_ko()
         self.assertEqual((u.memory['消逝'], u.maxhp, b.party[0]['星执者']), (1, 0, 1200))
+        finish_replacement(b)
         w = b.front(0)
         hit(b, w, v, 29107)
         self.assertEqual((w.shield, w.cover), (0, 0))
@@ -181,6 +183,7 @@ class PeakTiming(unittest.TestCase):
         c = b.execute(b.front(0), 37353, True)
         b.verdict(c)
         b.resolve_ko()
+        finish_replacement(b)
         w = b.front(1)
         attack = b.execute(w, 31090, True)
         self.assertGreater(attack.damage, 0)
