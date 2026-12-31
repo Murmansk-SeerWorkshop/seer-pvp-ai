@@ -2,6 +2,7 @@
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <utility>
 #include <effects/add11_anomaly.h>
+#include <astra_shenliu.h>
 #include "../../resources/moves_lib/swarm180_flower.cpp"
 #include <effects/add18_round_start.h>
 #include <fsm/battleFsm.h>
@@ -655,6 +656,11 @@ bool place_switch(BattleContext* ctx, int robot_id, int target_slot) {
     ctx->clear_ability_levels(robot_id);
     // ②' 清旧宠"本次上场"私有槽（on_stage_storage）：下场即失效——"每次使用递增"这类
     //     计数官方实测下场不保留（用户 2026-09-13）。soulmark_storage（下场保留）不动。
+    // The expulsion belongs to the outgoing pet, including a rescued ally
+    // that died before the next input. The rescuer keeps its own entry credit.
+    ctx->forced_expel_pending[robot_id] = 0;
+    // The carrier loses its elemental panel on every exit. Side rituals remain.
+    if (old_pet.id == 4982 && shenliu::code(old_pet)) shenliu::assign(old_pet, 0);
     old_pet.on_stage_storage.clear();
     // ②'' 上只在场记录（圣莫最优系别视图用）：旧在场槽位 + 系别快照
     ctx->prev_on_stage_slot[robot_id] = ctx->on_stage[robot_id];
@@ -742,6 +748,7 @@ void apply_forced_expels(BattleContext* ctx) {
         if (ctx->forced_expel_pending[side] == 0) {
             continue;
         }
+        const int fixed = ctx->forced_expel_pending[side]-2;
         ctx->forced_expel_pending[side] = 0;   // 消费即清（守卫失败也清，无跨回合残留）
         const int victim_slot = ctx->on_stage[side];
         if (victim_slot < 0 || victim_slot >= 6) {
@@ -751,6 +758,12 @@ void apply_forced_expels(BattleContext* ctx) {
             continue;   // 守卫：对象体力为 0 → 无法被驱逐（死切流程已接管）
         }
         // 候选 = 存活 + 不在场 + 未被放逐锁
+        if (fixed>=0 && fixed<6) {
+            auto& ally=ctx->seerRobot[side].elfPets[fixed];
+            if (fixed!=victim_slot && shenliu::owner(ally) && ally.hp>0 && !ally.is_locked)
+                ctx->rewrite_round_choice(side, static_cast<int>(BattleFsm::ActionType::EXPEL), fixed);
+            continue;
+        }
         ChanceOption candidates[6];
         int candidate_count = 0;
         for (int slot = 0; slot < 6; ++slot) {
@@ -918,37 +931,20 @@ void stage_simple_attack_damage(BattleContext* ctx, int attacker_id) {
     // 判定位必须在"技能无效"之前（只有 miss 能阻止暴击），而本函数在技能无效时根本不会
     // 被执行——所以掷点搬到了 query_usage 的 ①.5 步。
     //
-    // ★ 施加顺序：**先按暴击系数放大整段伤害，再乘暴击抗性** —— 抗性乘的是**整段**，
-    //   **不是**只削"暴击加成的那部分"（用户 2026-09-14 纠正）：
-    //     原本 100 的伤害 → 暴击 ×2 = 200 → 35% 暴击抗性 → **200×0.65 = 130**
-    //     （**不是** 100 + 100×65% = 165）；100% 抗性 → 200×0 = **0**。
-    //   官方同源（L99《关于暴击对连击的影响》）：「这里的暴击系数×暴击抗性一般都是默认对手
-    //   35%拉满，可以折算为 **2×0.65=1.3**」。
-    //   与另两种伤害抗性**同一形状**（固定伤害抗性 35% → 200×65% = 130，见 deal_damage）。
-    //   两步各自取整（L99 的取整顺序："暴击系数计算后取整、抗性计算后取整"）。
+    // Resolve resistance once. Combo rounding differs from the single-hit path
+    // (MECHANICS_REFERENCES 137-140), including after a power recalculation.
+    int crit_resist = 0;
     if (ctx->crit_happened[attacker_id]) {
-        const int crit_mult = ctx->ws.cached_crit_damage[attacker_id];  // 默认 200（2 倍）
-        scale_red_damage(rolls, crit_mult, 100);                       // ① 暴击系数（整段放大）
-        // ② 暴击抗性：读 ws **有效视图**（临时 buff 可修改；基线由 sync_damage_resist_view 重基）
-        // ★ ATTACH_PIERCE（2026-11-22 SP④抗性提升无视）：施加方持凭证 → 读 base 基线。
         const bool crit_resist_pierced =
             ctx->rule_center_.has_attach_pierce(ctx, attacker_id, kPierceResistBoost,
                                                 ctx->roundCount);
-        const int crit_resist = crit_resist_pierced
+        crit_resist = crit_resist_pierced
             ? ctx->ws.base_resist_pct[defender_id][0]
             : ctx->ws.eff_crit_resist_pct[defender_id];
         if (crit_resist > 0 && ctx->event_center_.has_watchers(EventType::EVENT_RESISTANCE_TRIGGERED))
             ctx->event_center_.emit({EventType::EVENT_RESISTANCE_TRIGGERED,attacker_id,defender_id,crit_resist});
-        scale_red_damage(rolls, 100 - crit_resist, 100);              // 乘整段
         snapshot.isCrit = true;
     }
-    // ★ 连击（"1回合做 x~y 次攻击"）：官方是**一次伤害公式 ×N**，不是 N 次独立结算
-    //   （L101 公式 / L99 取整顺序），且 `×连击次数` 排在公式**最后**
-    //   （本系修正 → 克制 → 浮动 → 暴击抗性 → 暴击系数 → **连击次数**）——
-    //   所以放在暴击乘完之后、快照落地之前。N 由 `resolve_skill_execution` 每次使用掷一次。
-    //   ⚠️ 乘在 `base` 上（而不是单独挂一个字段）是刻意的：下游 deal_damage／伤害管线／日志
-    //   全都只消费 final → 增伤/减伤/护盾/**次数型免伤**自动作用于**总数**，
-    //   这正是"一次公式 ×N"的官方语义（"免疫下1次攻击伤害"该吞掉整段，而不是只挡第一段）。
     // ★ 动态连击次数解析（484/612/1685 族，2026-10-03 连击面）：效果在 SKILL_EFFECT 挂的
     //   解析器在**第一次公式**读 combo_view 之前咨询一次、materialize 写回（不打变威力
     //   标记），用后即焚（本函数可能因变威力重算跑两遍，第二遍读到的是已解析值）。
@@ -961,9 +957,18 @@ void stage_simple_attack_damage(BattleContext* ctx, int attacker_id) {
         ctx->ws.combo_count_resolver[attacker_id] = nullptr;
     }
     const int combo_count = std::max(1, static_cast<int>(ctx->ws.combo_view[attacker_id]));
-    if (combo_count > 1) {
-        scale_red_damage(rolls, combo_count, 1);
+    if (ctx->crit_happened[attacker_id]) {
+        const int crit_mult = ctx->ws.cached_crit_damage[attacker_id];
+        if (combo_count > 1) {
+            scale_red_damage(rolls, 100 - crit_resist, 100);
+            scale_red_damage(rolls, crit_mult, 100);
+        } else {
+            scale_red_damage(rolls, crit_mult, 100);
+            scale_red_damage(rolls, 100 - crit_resist, 100);
+        }
     }
+    // A single red damage packet reaches caps, guards, and shields.
+    if (combo_count > 1) scale_red_damage(rolls, combo_count, 1);
     if (rolls.low >= 0 && rolls.high >= 0) {
         ctx->ws.red_damage_roll_min[attacker_id] = std::min(rolls.low, rolls.high);
         ctx->ws.red_damage_roll_max[attacker_id] = std::max(rolls.low, rolls.high);
@@ -1144,6 +1149,8 @@ void apply_resolved_damage(BattleContext* ctx) {
     // 保持原写入时点，落血事件中的回调仍只能读到此前已完成的攻击。
     if (taken > 0) {
         ctx->ws.round_taken_attack_damage[target] += taken;
+        if (shenliu::owner(ctx->getPet(damage.attackerId)))
+            ctx->getPet(damage.attackerId).on_stage_storage[shenliu::last_red] = taken;
     }
 
     if (!BattleFsm::routine_logging_enabled(*ctx)) {
@@ -2215,11 +2222,14 @@ void BattleFsm::handle_BattleFirstMoveRight(BattleContext* battleContext) {
         }
     }
     astra_priority::apply(battleContext);
-    // §4 先制仍可供其他效果读取。放弃出手绕过必先、先制和速度比较；
+    auto& ws = battleContext->ws;
+    for (int s : {0, 1}) ws.selected_skill_priority[s] = ws.preemptive_level[s];
+    // Glossary 339-340. Numeric pet priority needs two legal skill choices.
     // 被控的合法选招仍参加比较。双方都放弃时挑战方持权。
     const bool cast0 = is_skill_action(battleContext, 0);
     const bool cast1 = is_skill_action(battleContext, 1);
     if (!cast0 || !cast1) {
+        battleContext->ws.preemptive_level[0] = battleContext->ws.preemptive_level[1] = 0;
         const int first = cast0 ? 0 : cast1 ? 1 : battleContext->challenger_side();
         pr = first == 0 ? PreemptiveRight::SEER_ROBOT_1 : PreemptiveRight::SEER_ROBOT_2;
         battleContext->generateState();
@@ -2451,6 +2461,7 @@ void BattleFsm::handle_BattleFirstAfterAction(BattleContext* battleContext) {
     battleContext->execute_registered_actions(first_mover_id, State::BATTLE_FIRST_AFTER_ACTION);
     // 通用特性·强攻/强念的**保底红伤**：这里是命中/被盔/Miss/白板四个分支唯一的公共收口
     //（伤害管线在 miss/被盔时整段不跑，故不能在管线里做——见 common_trait_effects.h）。
+    shenliu::after_action(battleContext, first_mover_id);
     trait_extra_damage_hook(battleContext, first_mover_id);
     battleContext->generateState();
 }
@@ -2605,6 +2616,7 @@ void BattleFsm::handle_BattleSecondAfterAction(BattleContext* battleContext) {
     battleContext->execute_registered_actions(second_mover_id, State::BATTLE_SECOND_AFTER_ACTION);
     // 通用特性·强攻/强念的**保底红伤**：这里是命中/被盔/Miss/白板四个分支唯一的公共收口
     //（伤害管线在 miss/被盔时整段不跑，故不能在管线里做——见 common_trait_effects.h）。
+    shenliu::after_action(battleContext, second_mover_id);
     trait_extra_damage_hook(battleContext, second_mover_id);
     battleContext->generateState();
 }
@@ -2669,6 +2681,7 @@ void BattleFsm::handle_BattleSecondMoverDeath(BattleContext* battleContext) {
 void BattleFsm::handle_BattleOldRoundEnd1(BattleContext* battleContext) {
     log("Battle: Old Round End 1.");
     battleContext->execute_registered_actions(-1, State::BATTLE_OLD_ROUND_END_1);
+    for (int s : {0,1}) shenliu::round_end(battleContext,s);
     battleContext->generateState();
 }
 

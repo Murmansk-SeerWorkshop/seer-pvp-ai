@@ -52,7 +52,7 @@ def recommend(state: DraftState, *, limit=5) -> DraftResult:
         opposing.clear()
 
     if state.experimental:
-        notes.append('241 只试验池含未实现技能与魂印，不用于正式评测。缺少赛季总榜名次的单项不加分。')
+        notes.append('242 只试验池含未实现技能与魂印，不用于正式评测。缺少赛季总榜名次的单项不加分。')
     notes.append(('允许双方同名' if state.allow_mirror else '双方共用候选池，同名互斥')
                  + '。已禁对双方生效，不假定禁选轮次。')
     if state.revealed is None and opposing:

@@ -210,12 +210,10 @@ def prepare(b, c, eid, a):
 
 
 def siphon(b, u, v, n):
-    before = v.hp
-    b.set_hp(v, max(0, v.hp - n), '汲取', src=u)
-    loss = before - v.hp
+    loss = b.siphon_hp(u, v, n)
     if loss:
         b.heal(u, loss)
-        if not v.hp:
+        if b.rules_version < 15 and not v.hp:
             b.blessing(v)
     return loss
 

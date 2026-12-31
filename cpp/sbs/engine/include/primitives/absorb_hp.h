@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #pragma once
 #include <algorithm>
 #include <fsm/battleContext.h>
@@ -10,6 +11,8 @@ struct Result {
     int lost = 0;         // 对手实际减少的体力
     bool immune = false;  // 对手免疫了这段粉伤；被护罩吃完不算
     bool down = false;    // 对手早已阵亡或消逝，本次没有吸取
+    bool unreceived = false; // 本次确实发出，经过减免和护罩后未抵达本体
+    int raw = 0;
 };
 template <class Hurt, class Heal>
 Result settle(BattleContext* ctx, int target, int recover, Hurt&& hurt, Heal&& heal) {
@@ -23,8 +26,13 @@ Result settle(BattleContext* ctx, int target, int recover, Hurt&& hurt, Heal&& h
         out.lost = std::max(0, before - foe.hp);
         const auto& r = ctx->resolvedPink;
         if (r.raw <= 0) ctx->resolvedPink = saved;   // 没进粉伤管线（真伤、臣服、攻击无效）
-        else out.immune = !out.lost && r.target == target && r.final <= 0
-                          && r.absorbed <= 0 && r.true_damage <= 0;
+        else if (r.target == target && r.true_damage <= 0) {
+            out.raw = r.raw;
+            out.immune = r.explicit_immunity;
+            // Evaluate before HP floors and immediate recovery. Neither of
+            // those turns an incoming hit into an unreceived packet.
+            out.unreceived = r.final <= 0;
+        }
     } else {
         // 术语一：体力为 0 但还没登记阵亡时仍结算恢复；已阵亡或消逝的没有可吸对象。
         const int slot = ctx->on_stage[target];

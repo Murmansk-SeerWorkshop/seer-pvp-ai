@@ -519,6 +519,81 @@ class MultiHit(unittest.TestCase):
             self.assertEqual(c.damage == c.raw, version == 3)
 
 
+class ComboSettlement(unittest.TestCase):
+    """Bilibili 137, 139, 140 and answer 49. Real damage pipeline, controlled panels."""
+
+    def test_1141_stops_at_first_trigger_even_if_immune(self):
+        # 极夜幻象光 on a neutral target. Seed 1 misses two rolls then procs,
+        # seed 19 would trigger on all three hits if we kept trying.
+        for seed, attempts in ((1, 3), (19, 1)):
+            with self.subTest(seed=seed):
+                b = Battle([dict(uid=4105, moves=(34484, 37989, 27296, 27295))],
+                           [dict(uid=3056, panel={'hp': 30000})],
+                           seed=seed, experimental=True)
+                v = b.front(1)
+                v.charges['免异常'] = 7
+                with patch.object(b, 'inflict', wraps=b.inflict) as attach:
+                    b.step(34484, 19366)
+                self.assertEqual(v.charges['免异常'], 6)
+                self.assertEqual(sum(c.args[2] == '诅咒' for c in attach.call_args_list), attempts)
+                self.assertNotIn('诅咒', v.status)
+
+    def test_combined_formula_at_roll_endpoints(self):
+        for power, atk, defense, factor, n, critical, expected in (
+            (1, 933, 501, .75, 90, False, (270, 360)),
+            (1, 933, 505, .75, 90, False, (180, 270)),
+            (25, 321, 464, 1.5, 6, False, (186, 222)),
+            (25, 321, 464, 1.5, 6, True, (240, 288)),
+        ):
+            for roll, damage in zip((217, 255), expected):
+                with self.subTest(defense=defense, roll=roll, critical=critical):
+                    b = battle(target=3056)  # No passive reduction after the base roll.
+                    u, v = b.front(0), b.front(1)
+                    v.resist['暴击'] = 35
+                    c = Cast(u, v, u.skills[36147], True, power=power, factor=factor, hits=n,
+                             checked_crit=True, crit=critical)
+                    with (patch('pvp.attack_rules.power_and_type', return_value=True),
+                          patch('pvp.attack_rules.stats', return_value=(atk, defense)),
+                          patch.object(b.rng, 'randint', return_value=roll)):
+                        b.strike(c)
+                    self.assertEqual((c.raw, c.damage), (damage, damage))
+
+    def test_ice_vs_sat_cap_applies_to_all_ninety_hits(self):
+        for side in (0, 1):
+            teams = ([3886], [4354]) if side == 0 else ([4354], [3886])
+            cmds = (37809, 27923) if side == 0 else (27923, 37809)
+            b = Battle(*teams, seed=42, experimental=True, audit=True)
+            target = b.front(1-side)
+            b.step(*cmds)
+            attacks = [e for e in b.ledger.report(b)['events'] if e['kind'] == '攻击']
+            self.assertEqual(len(attacks), 1)
+            self.assertEqual(attacks[0]['formula']['hits'], 90)
+            self.assertEqual((target.maxhp, target.hp), (503, 252))
+            self.assertEqual(attacks[0]['loss'], 251)
+
+    def test_historical_combo_keeps_separate_events(self):
+        b = Battle([3886], [4354], experimental=True, audit=True, seed=42, rules_version=14)
+        b.step(37809, 27923)
+        self.assertEqual(b.front(1).hp, 0)
+        self.assertGreater(sum(e['kind'] == '攻击' for e in b.ledger.report(b)['events']), 1)
+
+    def test_light_keeps_positive_hit_across_empty_attacks(self):
+        b = Battle([3311], [4422], seed=50)
+        u, v = b.front(0), b.front(1)
+        b.damage(v, u, 102, '攻击')
+        b.execute(v, 28090, True)
+        b.damage(v, u, 0, '攻击')
+        self.assertEqual(u.memory['上次受击'], 102)
+
+    def test_priority_skips_numeric_level_only_for_a_non_skill(self):
+        b = Battle([3886], [4354, 4982], seed=42, experimental=True)
+        b._lock_initiative([37809, 'switch:1'])
+        self.assertEqual(b.initiative, (0, 1))
+        self.assertEqual(b.front(0).temp['精灵先制'], 0)
+        b._lock_initiative([37809, 27923])
+        self.assertEqual(b.front(0).temp['精灵先制'], 3)
+
+
 class DamageLedger(unittest.TestCase):
     def test_combo_records_original_rolls_without_any_extra_random_draw(self):
         live, reference = battle(), battle(audit=False)
@@ -533,8 +608,9 @@ class DamageLedger(unittest.TestCase):
         self.assertEqual(report, json.loads(json.dumps(report)))
         events = report['events']
         hits = [e for e in events if e['kind'] == '攻击']
-        self.assertEqual(len(hits), cast.hits)
-        self.assertGreater(len(hits), 1)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]['formula']['hits'], cast.hits)
+        self.assertGreater(cast.hits, 1)
         self.assertEqual(sum(e['loss'] for e in hits), cast.damage)
         self.assertEqual(sum(e['raw'] for e in hits), cast.raw)
         self.assertEqual(sum(e['shield'] for e in hits), 100-live.front(1).shield)
@@ -548,6 +624,25 @@ class DamageLedger(unittest.TestCase):
             f = e['formula']
             self.assertEqual(f['crit']['roll'], replay.random())
             self.assertEqual(e['crit'], f['crit']['roll'] < f['crit']['probability'])
+            self.assertEqual(f['roll'], replay.randint(217, 255))
+            typed = int((42*f['power']*f['attack']/(50*f['defense'])+2) * f['coefficient'])
+            per_hit = typed * f['roll'] // 255
+            if e['crit']:
+                per_hit = (per_hit * (100-f['crit_resist']) // 100) * 2
+            self.assertEqual(f['per_hit'], per_hit)
+            self.assertEqual(f['base'], per_hit * cast.hits)
+
+    def test_old_combo_keeps_individual_rolls_and_ledger_format(self):
+        b = Battle([4422], [dict(uid=3432, panel={'hp': 30000})], seed=7, audit=True, rules_version=14)
+        cast = b.execute(b.front(0), 36147, True)
+        hits = [e for e in b.ledger.report(b)['events'] if e['kind'] == '攻击']
+        self.assertEqual(len(hits), cast.hits)
+        self.assertGreater(len(hits), 1)
+        replay = random.Random(7)
+        for e in hits:
+            f = e['formula']
+            self.assertNotIn('hits', f)
+            self.assertEqual(f['crit']['roll'], replay.random())
             self.assertEqual(f['roll'], replay.randint(217, 255))
             self.assertEqual(f['base'], base_damage(f['power'], f['attack'], f['defense'],
                                                      f['coefficient'], f['roll']))

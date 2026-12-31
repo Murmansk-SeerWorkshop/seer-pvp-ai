@@ -16,6 +16,46 @@ def fixture(mark=968):
 
 
 class RecoveryWindows(unittest.TestCase):
+    def test_470_one_siphon_per_successful_heal_and_after_turn_uses_next_budget(self):
+        b = Battle([3516], [2724], experimental=True, audit=True)
+        u, v = b.front(0), b.front(1)
+        v.memory['留魂之蛊'] = 2
+        self.assertEqual(b.heal(v, 20), 0)
+        self.assertEqual(v.hp, v.maxhp)
+        b.set_hp(v, 300, '消耗')
+        b.set_hp(u, 100, '消耗')
+        for hp in (270, 240, 250):
+            self.assertEqual(b.heal(v, 10), 10)
+            self.assertEqual(v.hp, hp)
+        self.assertEqual(u.hp, 180)
+        v.close_turn()
+        b.heal(v, 10)
+        self.assertEqual(v.hp, 220)
+        v.turn += 1
+        v.reset_turn()
+        b.heal(v, 10)
+        b.heal(v, 10)
+        self.assertEqual((v.hp, u.hp), (200, 260))
+        self.assertEqual(v.memory['留魂之蛊'], 2)
+        self.assertFalse(any(e['residual'] for e in b.ledger.report(b)['net']))
+
+    def test_470_cannot_return_the_carriers_retained_hp(self):
+        b = Battle([3516], [2724], experimental=True)
+        u, v = b.front(0), b.front(1)
+        v.memory['留魂之蛊'] = 1
+        u.hp, v.hp = 100, 1
+        self.assertEqual(b.heal(v, 10), 10)
+        self.assertEqual((u.hp, v.hp), (110, 1))
+
+    def test_470_true_siphon_never_kills_a_reserve_with_a_second_body(self):
+        b = Battle([3516], [2724, 4950], experimental=True)
+        u, v, p = b.front(0), b.front(1), b.teams[1][1]
+        p.memory['留魂之蛊'] = 1
+        p.hp, u.hp = 25, 100
+        second = p.reserve.hp
+        group.after_heal(b, u, v, p, 1)
+        self.assertEqual((p.hp, p.reserve.hp, u.hp), (1, second, 124))
+
     def test_1985_gross_heal_then_once_per_parasite_with_new_layers(self):
         b, u, v = fixture(1985)
         b.set_hp(u, 100, '消耗')

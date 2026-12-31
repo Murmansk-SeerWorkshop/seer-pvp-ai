@@ -182,11 +182,20 @@ def prepare(b, c, eid, a):
 
 def segment_hit(b, u, v, sid, eid, a, c, index):
     if sid == c.id and not c.hit_muted:
-        hits = c.hits if index == 0 else u.temp['多段诅咒']
-        if not index:
-            u.temp['多段诅咒'] = hits
+        if c.combo_control_triggered:
+            return False
+        hits = c.hits
+        if b.rules_version < 15:  # Historical segments used separate Cast objects.
+            if not index:
+                u.temp['多段诅咒'] = hits
+            hits = u.temp['多段诅咒']
         chance, code = a[5:7] if hits < a[4] else a[2:4]
-        return applied(b, u, v, status_name(code), chance)
+
+        def stop():
+            c.combo_control_triggered = True
+
+        return applied(b, u, v, status_name(code), chance,
+                       on_trigger=stop if b.rules_version >= 15 else None)
 
 
 def start(b, u, v, sid, eid, a):

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 免死 · 锁血族（不灭·艾恩斯 1067；真 2 命复活后续同族）
 //
@@ -91,35 +92,38 @@ EffectResult soulmark_1067_arm_undying(BattleContext* ctx, const EffectArgs& arg
         return EffectResult::kOk;
     }
     rt.watcher_epoch = ctx->watcher_valid_id[owner];
-    ctx->event_center_.register_watcher(
-        EventType::EVENT_TAKE_DAMAGE, owner, ctx->roundCount, /*duration_rounds=*/0,
-        /*once=*/false,
-        [owner](BattleContext* wctx, const BattleEvent& ev) {
-            if (ev.target != owner || wctx->currentState > State::BATTLE_ROUND_END) {
-                return;  // 术语一：回合结束后的伤害不在保命范围内。
-            }
-            ElfPet& self = wctx->getPet(owner);
-            UndyingRuntime& und = undying_runtime(wctx, owner);
-            if (self.hp == 0 && und.protected_round == wctx->roundCount) {
-                self.hp = 1;
-                return;
-            }
-            if (ev.actor != 1 - owner) return;
-            // ① 致命伤（hp 已归 0）→ 不死锁血（全场仅一次）。
-            if (self.hp == 0 && !und.consumed) {
-                und.protected_round = wctx->roundCount;
-                und.consumed = true;   // 先耗, 幂等
-                self.hp = 1;           // 残留 1 点体力
-                const int opp = wctx->opponent(owner);
-                g_core->clear_stat_boosts_as(wctx, owner, owner);
-                g_core->clear_stat_boosts(wctx, opp);
-                g_core->break_round_effects(wctx, owner);
-                g_core->break_round_effects(wctx, opp);
-                g_core->apply_anomaly(wctx, opp, static_cast<int>(AbnormalStatusId::Burn),
-                                      /*rounds=*/2, owner);
-            }
-        },
-        WatcherScope::ON_STAGE, ctx->watcher_valid_id[owner], kUndyingMarkId);
+    for (auto type : {EventType::EVENT_TAKE_DAMAGE, EventType::EVENT_LETHAL_DAMAGE_TAKEN}) {
+        ctx->event_center_.register_watcher(
+            type, owner, ctx->roundCount, /*duration_rounds=*/0,
+            /*once=*/false,
+            [owner](BattleContext* wctx, const BattleEvent& ev) {
+                if (ev.target != owner || wctx->currentState > State::BATTLE_ROUND_END) {
+                    return;  // 术语一：回合结束后的伤害不在保命范围内。
+                }
+                ElfPet& self = wctx->getPet(owner);
+                UndyingRuntime& und = undying_runtime(wctx, owner);
+                if (self.hp == 0 && und.protected_round == wctx->roundCount) {
+                    self.hp = 1;
+                    return;
+                }
+                if (ev.actor != 1 - owner ||
+                    !life119::in_opponent_action_half(wctx, owner, ev.state)) return;
+                // 视为致死也消耗首次机会，仍有体力时不改写实际扣血。
+                if ((self.hp == 0 || ev.type == EventType::EVENT_LETHAL_DAMAGE_TAKEN) && !und.consumed) {
+                    und.protected_round = wctx->roundCount;
+                    und.consumed = true;   // 先耗, 幂等
+                    if (self.hp == 0) self.hp = 1;
+                    const int opp = wctx->opponent(owner);
+                    g_core->clear_stat_boosts_as(wctx, owner, owner);
+                    g_core->clear_stat_boosts(wctx, opp);
+                    g_core->break_round_effects(wctx, owner);
+                    g_core->break_round_effects(wctx, opp);
+                    g_core->apply_anomaly(wctx, opp, static_cast<int>(AbnormalStatusId::Burn),
+                                          /*rounds=*/2, owner);
+                }
+            },
+            WatcherScope::ON_STAGE, ctx->watcher_valid_id[owner], kUndyingMarkId);
+    }
     return EffectResult::kOk;
 }
 

@@ -177,7 +177,7 @@ def used(b, c):
         if u.hp and v.hp and named(u) and not b.inflict(u, v, '麻痹', chance=u.hp/u.maxhp):
             n = v.hp*7//10
             if b.immune(v, '百分比'):
-                b.set_hp(v, v.hp-n, '汲取', src=u)
+                n = b.siphon_hp(u, v, n)
                 b.note(u, f'汲取 {n} 点体力')
                 b.heal(u, n, skill=False)
             else:

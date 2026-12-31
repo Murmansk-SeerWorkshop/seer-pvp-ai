@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 
 from . import (soul_group_a, soul_group_a_special, soul_group_b, soul_group_c,
                soul_group_d, soul_group_d_special)
-from . import soul_observation
+from . import shenliu, soul_observation
 from . import soul_ryze
 from . import soul_prophecy
 from . import soul_loki
@@ -293,7 +293,11 @@ def get_hook(b, u, phase, allow_dead=False):
         return None
     if (u.uid, u.soul_eid) != (mark.owner, mark.eid):
         return None
-    if b.rules_version >= 11 and u.soul == 1879:
+    if b.rules_version >= 15 and phase == 'declared_lethal':
+        hook = _DECLARED_LETHAL.get(u.soul)
+    elif b.rules_version >= 14 and u.soul == 2183:
+        hook = (shenliu.HOOKS_V15 if b.rules_version >= 15 else shenliu.HOOKS).get(phase)
+    elif b.rules_version >= 11 and u.soul == 1879:
         hook = star_dial.HOOKS.get(phase)
     elif b.rules_version >= 11 and u.soul in _V11_HOOKS:
         hook = _V11_HOOKS[u.soul].get(phase)
@@ -348,7 +352,26 @@ _V13 = {
 }
 
 
+_V14 = {
+    **_V13,
+    2183: Partial(4982, 2584, (1, 0), '神代元素、仪式与神迹、救援驱逐、先后手与未出招补偿',
+                  '新元素生效时点、保护叠加与多重续命顺序待核'),
+}
+
+
+_V15 = {
+    **_V14,
+    2162: replace(_V14[2162],
+                  active=_V14[2162].active + '，视为致死触发轮回、不死、圣光祝福、空元之渎与星海保命',
+                  missing='转系、记录免疫、免疫代价、零 PP 选择、其他视为致死交互与场下支援待核'),
+}
+
+
 def partial_for(rules_version):
+    if rules_version >= 15:
+        return _V15
+    if rules_version >= 14:
+        return _V14
     if rules_version >= 13:
         return _V13
     if rules_version >= 11:
@@ -873,9 +896,9 @@ def original_survive_damage(b, u, v, kind, loss, c):
         _record(b, u, '玛洛迪斯未重生，令对手属性技能无效', turns=args[2], later=later)
 
 
-def original_lethal_damage(b, u, v, kind, amount, c):
+def original_lethal_damage(b, u, v, kind, amount, c, *, declared=False):
     args = _original_args(b, u, 821, 881, 1848)
-    if not args or amount < u.hp or v is not b.enemy(u):
+    if not args or (not declared and amount < u.hp) or v is not b.enemy(u):
         return
     if u.soul == 881:
         # Glossary 102. All lethal packets in the first lethal turn retain
@@ -910,6 +933,17 @@ def original_lethal_damage(b, u, v, kind, amount, c):
         u.cover += u.hp
         _record(b, u, '首次抵挡致死伤害并回复与增加双盾')
     return 0
+
+
+# Only documented recipients of 2567. Reuse their window, once-per-battle
+# and cleanse logic, but discard the normal damage cap after a real HP debit.
+_DECLARED_LETHAL = {
+    753: soul_group_d.soul_group_d_late.before_hp_loss,
+    782: soul_group_a.soul_group_a_middle.lethal_damage,
+    881: original_lethal_damage,
+    1791: soul_group_c.soul_group_c_middle.pending_damage,
+    1848: original_lethal_damage,
+}
 
 
 def original_enter(b, u, v):

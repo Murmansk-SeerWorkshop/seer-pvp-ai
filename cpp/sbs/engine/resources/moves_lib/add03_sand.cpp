@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // effect_info 2354、1787、2439，吸取走894，汲取走870。
 #include "common.h"
 #include "../absorb.h"
@@ -19,10 +20,7 @@ EffectResult settle_drain(BattleContext* ctx,const EffectArgs& a){
     }
     else {
         // 汲取按实际真伤回血（萨特篇 M2-4、总账 M4-C），与上面的固定吸取分开。
-        const int before=ctx->getPet(t).hp;
-        g_core->deal_true_damage(ctx,t,a.int_args[2],s);
-        const int lost=before-std::max(0,ctx->getPet(t).hp);
-        if(lost>0)g_core->heal_amount(ctx,s,lost);
+        absorb_hp::siphon(ctx, s, t, a.int_args[2]);
     }
     return EffectResult::kOk;
 }

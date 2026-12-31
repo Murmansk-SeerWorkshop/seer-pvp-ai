@@ -138,9 +138,18 @@ def pending(b, dst, kind, amount, cast, event):
     return adjusted
 
 
-def before_survival(b, src, dst, kind, loss, cast):
+def before_survival(b, src, dst, kind, loss, cast, *, lethal=False):
     if dst is b.enemy(src):
-        invoke(b, src, 'dealt_damage', kind, loss, cast)
+        # 428. Freeze the lethal verdict now. Only the threshold on a landed
+        # attack waits for the target's own response (004/059, 2026-11-20).
+        if b.rules_version >= 15 and src.soul == 2028:
+            if not lethal:
+                if kind == '攻击' and b._current_attack(cast, src, dst):
+                    cast.xuan_pending_loss = loss
+                else:
+                    invoke(b, src, 'dealt_damage', kind, loss, cast)
+        else:
+            invoke(b, src, 'dealt_damage', kind, loss, cast)
     if b.rules_version >= 11 and dst.soul in (1711, 2018, 2074, 2103) and dst.hp and loss:
         invoke(b, dst, 'received', kind, loss, cast)
     if b.rules_version >= 11 and dst.soul == 2030 and dst.hp and kind == '真实':

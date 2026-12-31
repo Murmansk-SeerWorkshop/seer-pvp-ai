@@ -111,6 +111,83 @@ class SettlementSources(unittest.TestCase):
         self.assertEqual(u.hp, 625)
 
 
+class LethalWindows(unittest.TestCase):
+    """Record the instantaneous HP floor, independently of end-of-turn healing."""
+
+    @staticmethod
+    def issue_sp_hit(uid, rules_version=15, cover=0):
+        from pvp.soul_group_d_late import selected
+
+        b = Battle([unit(uid)], [unit(13311)], experimental=True, audit=True, rules_version=rules_version)
+        u, v = b.front(0), b.front(1)
+        choice = next(iter(v.skills))
+        selected(b, u, v, next(iter(u.skills)), choice)
+        b.action_start(v, choice)
+        v.temp['使用技能'] = choice
+        u.cover = cover
+        loss = b.damage(v, u, 37, '固定')
+        return b, u, v, loss
+
+    def test_sp_consumes_the_reaction_without_inventing_a_lethal_debit(self):
+        for uid, mark in ((5000, '轮回已用'), (3467, '艾恩斯·已触发'), (3577, '圣光祝福回合'),
+                          (4586, '空元之渎'), (4648, '星海保命')):
+            with self.subTest(uid=uid):
+                b, u, v, loss = self.issue_sp_hit(uid)
+                self.assertEqual(loss, 37)
+                self.assertTrue(u.memory[mark])
+                expected = (1000, 1000, 1000) if uid == 4648 else (963, 0, 0)
+                self.assertEqual((u.hp, u.shield, u.cover), expected)
+                self.assertFalse(v.charges['免攻'])
+                self.assertFalse(any(e['residual'] for e in b.ledger.report(b)['net']))
+
+    def test_sp_does_not_repeat_the_once_per_battle_recovery(self):
+        b, u, v, _ = self.issue_sp_hit(4648)
+        u.cover = 0
+        self.assertEqual(b.damage(v, u, 37, '固定'), 37)
+        self.assertEqual((u.hp, u.shield, u.cover), (963, 1000, 0))
+
+    def test_sp_no_virtual_event_on_full_absorption_or_archive(self):
+        for version, cover in ((14, 0), (15, 50)):
+            _, u, _, loss = self.issue_sp_hit(5000, version, cover)
+            self.assertFalse(u.memory['轮回已用'])
+            self.assertEqual(loss, 0 if cover else 37)
+            self.assertEqual(u.hp, 1000 - loss)
+
+    def test_first_lethal_requires_the_opponents_action(self):
+        for uid, move in ((5000, 31140), (3467, 31268)):
+            for at, actor in (('行动后', 0), ('行动后', 1), ('战斗阶段结束', None), ('回合结束', None)):
+                with self.subTest(uid=uid, at=at, actor=actor):
+                    b = Battle([unit(uid)], [unit(3056, 10000)], experimental=True, seed=46, audit=True)
+                    u, v = b.front(0), b.front(1)
+                    remaining = []
+
+                    def issue_hit(b, phase):
+                        side = b._acting[0] if b._acting else None
+                        if not remaining and (phase, side) == (at, actor):
+                            b.damage(v, u, 5000, '真实')
+                            remaining.append(u.hp)
+
+                    b.phase_observer = issue_hit
+                    b.step(move, 19366)
+                    self.assertEqual(remaining, [int(actor == 1)])
+
+    def test_once_triggered_protection_still_applies_to_later_packets(self):
+        for uid, move in ((5000, 31140), (3467, 31268)):
+            b = Battle([unit(uid)], [unit(3056, 10000)], experimental=True, seed=46, audit=True)
+            u, v = b.front(0), b.front(1)
+            remaining = []
+
+            def chain(b, phase):
+                if ((phase == '行动后' and b._acting and b._acting[0] == 1)
+                        or phase == '战斗阶段结束'):
+                    b.damage(v, u, 5000, '真实')
+                    remaining.append(u.hp)
+
+            b.phase_observer = chain
+            b.step(move, 19366)
+            self.assertEqual(remaining, [1, 1])
+
+
 class GroupTiming(unittest.TestCase):
     def test_status_tick_after_actions_cannot_hand_over_to_reserve(self):
         for version in (12, 13):

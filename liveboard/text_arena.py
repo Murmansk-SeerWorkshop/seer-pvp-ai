@@ -254,7 +254,7 @@ class Formation(QDialog):
         self.mode = QComboBox()
         self.mode.setObjectName('pool')
         self.mode.addItem('标准版 · 24 只', False)
-        self.mode.addItem('试验版 · 241 只', True)
+        self.mode.addItem('试验版 · 242 只', True)
         self.mode.setCurrentIndex(int(bool(setup.get('experimental'))))
         tools.addWidget(self.mode)
         self.search = QLineEdit()
@@ -503,7 +503,7 @@ class Arena(QDialog):
         bar.addWidget(button('打开回放', self.load))
         self.save_btn = button('保存回放', self.save)
         bar.addWidget(self.save_btn)
-        self.trial_banner = warning_line('试验版 · 241 只    未实现的技能效果和魂印会跳过。对战结果不可用于正式评测。')
+        self.trial_banner = warning_line('试验版 · 242 只    未实现的技能效果和魂印会跳过。对战结果不可用于正式评测。')
         box.addWidget(self.trial_banner)
         teams = layout(horizontal=True, spacing=12)
         box.addLayout(teams)
@@ -618,7 +618,7 @@ class Arena(QDialog):
     def update_match(self):
         b = self.match.battle
         experimental = b.experimental
-        title = '巅峰文字模拟器 · ' + ('试验版 241 只' if experimental else '离线练习')
+        title = '巅峰文字模拟器 · ' + ('试验版 242 只' if experimental else '离线练习')
         if b.archived:
             title = '巅峰文字模拟器 · 历史回放'
         if b.rules_version < CURRENT_RULES:

@@ -32,9 +32,9 @@ class Preparation(unittest.TestCase):
         original = p.upstream()
         files = p.sources(p.BASE / "engine", original)
         self.assertEqual(len(original), 1285)
-        self.assertEqual(len(files), 1291)
+        self.assertEqual(len(files), 1295)
         self.assertEqual(set(files), set(original) | p.ADDITIONS)
-        self.assertEqual(sum(name.endswith(".cpp") for name in files), 1106)
+        self.assertEqual(sum(name.endswith(".cpp") for name in files), 1108)
         self.assertTrue(all(name not in files for name in (
             p.DATABASE, "src/server/main.cpp", "include/server/output_json.h",
             "include/entities/selfplay_medicines.h", "src/selfplay/main.cpp")))

@@ -63,7 +63,8 @@ def compile_clause(sid, eid, args: tuple) -> str | tuple[str, ...] | None:
 
 
 def _provider(b, u, sid, eid, args, phase):
-    if b.rules_version < 5 or not u.trial_only or not u.hp or u is not b.front(u.side):
+    active_heal = b.rules_version >= 15 and eid == 2630 and phase == 'hit'
+    if b.rules_version < 5 or not u.trial_only or not (u.hp or active_heal) or u is not b.front(u.side):
         return None
     stages = resolve(compile_clause, TAGS, b.rules_version, sid, eid, args)
     if (stages == phase or isinstance(stages, tuple) and phase in stages) and sid in u.skills:
@@ -93,6 +94,8 @@ def priority(b, u, mid, eid, args) -> int:
 
 
 def hit(b, c, eid, args) -> bool:
+    if eid == 2630 and not c.user.hp and (c.interrupted or not b.pending_cast_valid(c)):
+        return False
     provider = _cast_provider(b, c, eid, args, 'hit')
     return provider.hit(b, c, eid, args) if provider else False
 

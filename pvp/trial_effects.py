@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
+from . import shenliu
 from .oracle import draw as draw_statuses
 from . import primitives as fx, skill_terms as shared, trial_owner_terms as owners, trial_souls
 from . import ember, entry_fields, poluo, resonator, soul_arrivals, trial_bindings
@@ -612,6 +613,8 @@ def _effect(sid, eid, a):
         return fx.clear().then(fx.give('输出上限', *a, start=fx.ON_ACTION, foe=True))
     if eid == 2158 and len(a) == 1:
         return fx.cleanse().then(fx.inflict(status_name(a[0])))
+    if (sid, eid, a) == (38708, 636, (1, 2)):
+        return fx.undebuff().then(fx.inflict(status_name(a[1])))
     if eid == 636 and len(a) == 2 and a[0] == 0:
         return fx.clear().then(fx.inflict(status_name(a[1])))
     if eid in (1297, 1399) and len(a) == 2 and a[1] > 0:
@@ -807,6 +810,7 @@ class _Plan:
     opponent_use: tuple = ()
     damage: tuple = ()
     sure_hit: tuple = ()
+    victories: tuple = ()
 
 
 def _valid(eid, a, schema):
@@ -845,7 +849,7 @@ def _plan(sid, rules_version=CURRENT_RULES, *, native_only=False):
         return _Plan(tuple(flags), frozenset(), (), (), ())
     rules5 = rules_version >= 5 and sid in _trial_moves()
     inherent, prep, hits, pulses, invalid = set(), [], [], [], []
-    verdicts, per_turn, priority, deferred = [], [], [], []
+    verdicts, per_turn, priority, deferred, victories = [], [], [], [], []
     receive, before, events = [], [], []
     opponent_use, damage, sure_hit = [], [], []
     on_purge = ()
@@ -864,6 +868,10 @@ def _plan(sid, rules_version=CURRENT_RULES, *, native_only=False):
             continue
         eid, a = row[0], tuple(row[1])
         added = rules_version >= 11 and a == _ADDED_11.get(eid, {}).get(sid)
+        if rules_version >= 13 and (sid, eid, a) in (
+                (38695, 1138, (100, 5, 100, 15)), (38695, 1398, (100, 15, 100, 5)),
+                (38697, 1767, ())):
+            added = True
         # A verdict purge on 38625 would also undo its own 478, even before
         # the seal becomes active. Keep this interaction pending confirmation.
         if sid == 38625 and eid == 1962:
@@ -882,6 +890,23 @@ def _plan(sid, rules_version=CURRENT_RULES, *, native_only=False):
             tag = trigger_tag(eid)
         except KeyError:
             tag = None
+        if (rules_version >= 14 and a == shenliu.ROWS.get((sid, eid))
+                and tag == ('iconInherent' if eid == 2650 else 'iconHit')):
+            flush()
+            if eid == 2650:
+                inherent.add(eid)
+            elif eid == 2652:
+                victories.append(_Extra(eid, a, shenliu.victory))
+            else:
+                hits.append(_Extra(eid, a, shenliu.hit))
+            flags[i] = True
+            continue
+        if rules_version >= 13 and (sid, eid, a, tag) == (38697, 2649, (), 'iconInherent'):
+            flush()
+            inherent.add(eid)
+            invalid.append((eid, a))
+            flags[i] = True
+            continue
         if rules_version >= 11:
             # Glossary 544/545 and the twin blades are carried, never on-hit.
             if (tag == 'iconInherent' and ((sid, eid, a) in (
@@ -1092,7 +1117,7 @@ def _plan(sid, rules_version=CURRENT_RULES, *, native_only=False):
     return _Plan(tuple(flags), frozenset(inherent), tuple(prep), tuple(hits), tuple(pulses),
                  tuple(invalid), tuple(verdicts), tuple(per_turn), on_purge, tuple(priority),
                  tuple(deferred), tuple(receive), tuple((eid, a) for _, eid, a in before), tuple(events),
-                 tuple(opponent_use), tuple(damage), tuple(sure_hit))
+                 tuple(opponent_use), tuple(damage), tuple(sure_hit), tuple(victories))
 
 
 def listeners(u, phase, rules_version):
@@ -1731,6 +1756,10 @@ def _paint(b, u, target, color):
 def after_ko(b, c):
     """Grant a previous 2089's reward even when this KO's hit effects were muted."""
     u, v = c.user, c.target
+    if b.rules_version >= 14 and u.hp and u is b.front(u.side) and not c.interrupted:
+        for entry in _plan(c.id, b.rules_version).victories:
+            if c.allows(entry.eid):
+                entry.run(b, c, '试验·击败对手后')
     if (b.rules_version < 5 or not owners.poet(u) or not u.hp or b.front(u.side) is not u
             or c.bonus or (c.invalid or c.missed) and not c.bypass or c.user_entry != u.entries
             or v.hp or v.reserve or v.temp['主动退场'] or _source_hit(b, u, 37004, 2089) != ()
@@ -2147,6 +2176,8 @@ def hit(b, c):
 
 def _on_invalid(b, c, eid, args):
     u, v = c.user, c.target
+    if eid == 2649:
+        return bool(b.heal(u, u.maxhp))
     if eid == 1794:
         b.heal(u, u.maxhp//args[0])
         u.charges['减半'] = args[1]  # Only the reviewed 50% shape can use this charge.
@@ -2210,6 +2241,46 @@ def _recurring(b, c, eid, a):
     return False
 
 
+def _zero_hp_drain(b, c, args):
+    # 1674 (2026-11-27). A target at zero before the KO gate still
+    # supplies the maximal-HP base. Do not hit that target a second time.
+    if not b.pending_cast_valid(c):
+        return 0
+    u, v = c.user, c.target
+    requested = v.maxhp // args[1]
+    if not v.hp:
+        return b._recover(u, requested, skill=True, lethal=True)
+    lost, unreceived = b.pink_result(u, v, requested)
+    if lost:
+        if b.pending_cast_valid(c):
+            b._recover(u, lost, skill=True, lethal=True)
+        return lost
+    return b.damage(u, v, args[2], '真实') if v.hp and unreceived else 0
+
+
+def recover_before_defeat(b, c):
+    """Only the two documented active windows can run after a lethal reaction."""
+    u, v = c.user, c.target
+    key = _PULSES[1674][0]
+    sid = u.value(key)
+    if sid and sid in u.skills:
+        for eid, args in _plan(sid, b.rules_version).pulses:
+            if eid == 1674:
+                _record(b, c, '试验·'+key, eid, args, _zero_hp_drain(b, c, args))
+                break
+    key = '随招回血低血附伤'
+    sid = u.value(key)
+    if sid and b.pending_cast_valid(c):
+        for source, hook in listeners(u, 'used', b.rules_version):
+            if source == sid and hook.eid == 927:
+                low = u.hp * hook.args[2] < u.maxhp
+                gained = b._recover(u, u.maxhp // hook.args[1], skill=True, lethal=True)
+                if gained and low:
+                    b.damage(u, v, gained, '百分比')
+                _record(b, c, '试验·'+key, 927, hook.args, gained)
+                break
+
+
 def used(b, c):
     """Recurring effects owned by trial kits. Shared markers remain in after_use."""
     u, v = c.user, c.target
@@ -2253,20 +2324,22 @@ def used(b, c):
             low = u.hp*args[2] < u.maxhp
             result = b.damage(u, v, v.maxhp//args[1], '百分比')
             b.heal(u, result*(2 if low else 1))
+        elif eid == 1674 and b.rules_version >= 15 and not (u.hp and v.hp):
+            result = _zero_hp_drain(b, c, args)
         elif eid in (1531, 1674, 1892):
             # "未受到" checks the result of this damage, including full cover.
             # Unlike 1647 it is not an immunity check. True damage never heals.
             if eid == 1531:
-                result = b.damage(u, v, args[1], '固定')
+                result, unreceived = b.pink_result(u, v, args[1], '固定')
                 fallback = args[1]
             elif eid == 1674:
-                result = b.drain(u, v, v.maxhp//args[1])
+                result, unreceived = b.pink_result(u, v, v.maxhp//args[1], drain=True)
                 fallback = args[2]
             else:
                 n = args[1]*(2 if u.hp*args[2] < u.maxhp else 1)
-                result = b.drain(u, v, n, '固定')
+                result, unreceived = b.pink_result(u, v, n, '固定', drain=True)
                 fallback = args[3]
-            if not result and u.hp and v.hp:
+            if unreceived and u.hp and v.hp:
                 result = b.damage(u, v, fallback, '真实')
         elif eid == 1695 and u.hp == u.maxhp:
             result = b.damage(u, v, u.maxhp//args[2], '百分比')

@@ -238,7 +238,7 @@ class ChargedReduction(unittest.TestCase):
             start = len(b.ledger.report(b)['events'])
             c = b.execute(u, 36147, True)
             hits = [e for e in b.ledger.report(b)['events'][start:] if e['kind'] == '攻击']
-            self.assertEqual((c.hits, len(hits)), (14, 14))
+            self.assertEqual((c.hits, len(hits), hits[0]['formula']['hits']), (14, 1, 14))
             self.assertEqual([e['adjusted'] for e in hits], [e['raw']//divisor for e in hits])
             self.assertEqual(v.charges['下次攻击减伤'], int(divisor == 4))
             self.assertFalse(v.charges['减半'])

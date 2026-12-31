@@ -26,23 +26,24 @@ class DraftLegality(unittest.TestCase):
                 parse_ids(text)
 
     def test_opt_in_pool_and_full_rankings_do_not_leak(self):
-        std = recommend(DraftState(), limit=241)
-        trial = recommend(DraftState(experimental=True), limit=241)
+        std = recommend(DraftState(), limit=242)
+        trial = recommend(DraftState(experimental=True), limit=242)
         self.assertEqual(len(std.picks), 24)
-        self.assertEqual(len(trial.picks), 241)
-        self.assertEqual(len(trial.bans), 241)
+        self.assertEqual(len(trial.picks), 242)
+        self.assertEqual(len(trial.bans), 242)
         self.assertIn(2724, ids(trial.leads))
         self.assertIn('试验', ''.join(trial.warnings))
-        self.assertEqual(std, recommend(DraftState(), limit=241))
+        self.assertEqual(std, recommend(DraftState(), limit=242))
         self.assertFalse(std.experimental)
         self.assertTrue(trial.experimental)
         # 3994 is outside the top 100 of both season rankings.
         rows = {r.uid: r for r in trial.picks}
+        self.assertIn(4982, rows)
         self.assertEqual((rows[3994].appearance_rank, rows[3994].ban_rank), (158, 186))
         self.assertEqual((rows[4422].appearance_rank, rows[4422].ban_rank), (96, 136))
 
     def test_both_rank_columns_and_snapshot_date_match_the_complete_local_csv(self):
-        r = recommend(DraftState(experimental=True, team_size=1), limit=241)
+        r = recommend(DraftState(experimental=True, team_size=1), limit=242)
         path = Path(__file__).resolve().parents[2] / 'data/roster/名单.csv'
         with path.open(encoding='utf-8-sig') as fh:
             expected = {int(row['精灵ID']): (row['快照日期'], int(row['赛季总榜出场排名']),
@@ -50,7 +51,7 @@ class DraftLegality(unittest.TestCase):
         self.assertEqual({s.uid: (r.rank_date, s.appearance_rank, s.ban_rank)
                           for s in r.picks if s.uid in expected}, expected)
         missing = [s for s in r.picks if s.uid not in expected]
-        self.assertEqual(len(missing), 121)
+        self.assertEqual(len(missing), 122)
         for row in missing:
             self.assertEqual((row.appearance_rank, row.ban_rank), (None, None))
             self.assertEqual((row.points['appearance'], row.points['ban']), (0, 0))
@@ -233,8 +234,8 @@ class DraftEvidence(unittest.TestCase):
 
     def test_scores_are_explained_additive_and_deterministic(self):
         state = DraftState(ours=(4950, 3432), theirs=(4766, 4676), experimental=True)
-        r = recommend(state, limit=241)
-        self.assertEqual(r, recommend(state, limit=241))
+        r = recommend(state, limit=242)
+        self.assertEqual(r, recommend(state, limit=242))
         for rows in (r.picks, r.leads, r.bans):
             self.assertEqual(list(rows), sorted(rows, key=lambda x: (-x.score, x.uid)))
             for row in rows:

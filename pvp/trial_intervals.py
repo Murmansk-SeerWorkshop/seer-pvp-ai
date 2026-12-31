@@ -11,6 +11,11 @@ RULES = {
     1819: ('iconHit', 'hit', {35944: (100, 15, 1)}),
     1820: ('iconHit', 'hit', {35945: (300, 200), 38284: (100, 200)}),
     531: ('iconHit', 'hit', {36786: ()}),
+    607: ('iconHit', ('hit', 'opponent_use'), {38707: (2, 0, 1, 0, 0, 1, 0, 1, 0)}),
+    2642: ('iconHit', ('hit', 'opponent_used'), {29552: (4, 100, 27, 1)}),
+    2675: ('iconHit', ('hit', 'opponent_used'), {29552: ()}),
+    2647: ('iconHit', 'hit', {38696: (100, 2, 22)}),
+    2674: ('iconHit', 'hit', {38696: (100, 22, 2)}),
     602: ('iconHit', ('hit', 'use'), {28407: (3, 1, 0, 0, 0, 0, -1, -1, 0)}),
     157: ('iconHit', ('hit', 'on_attack'), {27024: (3,), 28406: (3,)}),
     951: ('iconHit', 'hit', {30190: (1,), 36791: (1,)}),
@@ -154,7 +159,15 @@ def hit(b, c, eid, args):
     u, v = c.user, c.target
     if eid == 531 and c.damage < 280:
         return inflict(b, u, v, '害怕', chance=min(1, ((280 - c.damage) // 2) / 100), later=acted(v))
-    if eid in (602, 1676):
+    if eid in (2642, 2675):
+        # 2675 has no arguments. Its four-turn duration is explicit in the client text.
+        return arm(b, u, c.id, eid, args[0] if eid == 2642 else 4)
+    if eid in (2647, 2674):
+        if c.first != (eid == 2647):
+            return False
+        return (inflict(b, u, v, status_name(args[1]), chance=args[0] / 100)
+                or inflict(b, u, v, status_name(args[2])))
+    if eid in (602, 607, 1676):
         return arm(b, u, c.id, eid, args[0])
     if eid == 157:
         u.give(key(c.id, eid), args[0], c.id, missed_window=acted(v))
@@ -291,6 +304,27 @@ def shield_broken(b, u, v, sid, eid, args, kind):
 def used(b, u, v, sid, eid, args, c):
     if eid in (1875, 1927):
         return use(b, u, v, sid, eid, args, c)
+    return False
+
+
+def opponent_used(b, u, v, sid, eid, args, c):
+    if not active(b, u, sid, eid) or not v.hp:
+        return False
+    if eid == 2642 and c.move.attack:
+        return (inflict(b, u, v, status_name(args[2]), chance=args[1] / 100, later=True)
+                or inflict(b, u, v, status_name(args[3]), later=True))
+    if eid == 2675 and not c.move.attack:
+        return inflict(b, u, v, '中毒', later=True) or inflict(b, u, v, '感染', later=True)
+    return False
+
+
+def opponent_use(b, u, v, sid, eid, args, c):
+    if not active(b, u, sid, eid):
+        return False
+    if eid == 602 and c.move.attack:
+        return b.change(v, -1, ('spd', 'spe'))
+    if eid == 607 and not c.move.attack:
+        return b.change(u, 1, ('spa', 'spe'))
     return False
 
 

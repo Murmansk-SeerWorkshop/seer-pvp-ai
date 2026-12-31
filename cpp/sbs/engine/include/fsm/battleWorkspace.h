@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #ifndef BATTLE_WORKSPACE_H
 #define BATTLE_WORKSPACE_H
@@ -57,6 +58,7 @@ struct DamageSnapshot {
     // 本笔若是**属性伤害**，记它声明的系别（组件对，如 次元·龙 = {17,15}）；否则 {0,0}。
     // 供"非本系抵挡"一类**系别条件**的 BLOCK 条目作判据。
     int attribute_element[2] = {0, 0};
+    int attribute_recovery = 0;  // One attribute packet only, consumed after its debit.
 
     // ── 百分比减伤（REDUCE_PCT 阶段；参考资料 glossary/09 §二）─────────────────
     // 「受到的攻击伤害减少 n%」= 通用减伤，相加后限在 ±100%；
@@ -256,7 +258,8 @@ public:
 
     //========== 先手权 ==========
     PreemptiveRight preemptive_right = PreemptiveRight::NONE;
-    int preemptive_level[2]{};   // 先制等级，数值越大优先级越高
+    int selected_skill_priority[2]{};  // Glossary 339, after modifiers and caps.
+    int preemptive_level[2]{};         // Accumulator, then effective pet priority (340).
     int guaranteed_first[2]{};   // 必先等级（0=无；>0 越高越先）。在先手权时点由"必先"回合效果置位，
                                  // 先于先制/速度判定。每回合先手权处 memset 复位。
 

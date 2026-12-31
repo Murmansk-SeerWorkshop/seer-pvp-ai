@@ -54,8 +54,11 @@ def _valid(b, u, v, phase, args):
             return b._current_attack(c, user, target) and (phase != 'after_attack' or c.damage > 0)
     elif phase == 'segment_hit':
         c, index = args
-        return (type(index) is int and index >= 0 and c.segment == index
-                and b._current_attack(c, u, v) and c.id in u.skills)
+        if type(index) is not int or index < 0:
+            return False
+        valid_segment = (c.segment == 0 and index < c.hits if b.rules_version >= 15
+                         else c.segment == index)
+        return valid_segment and b._current_attack(c, u, v) and c.id in u.skills
     elif phase == 'lethal_damage':
         kind, amount, c = args
         return (kind in ('攻击', '固定', '百分比', '属性', '真实') and type(amount) is int

@@ -180,6 +180,48 @@ class Dragon(unittest.TestCase):
         self.assertEqual(v.stages['spe'], -2)
 
 
+class AttachBan(unittest.TestCase):
+    def test_existing_bans_precede_attempt_record_roll_and_consumption(self):
+        for target in (3432, 4930):
+            for version in (14, 15):
+                with self.subTest(target=target, version=version):
+                    b = Battle([4946], [target, 4946], rules_version=version, experimental=True)
+                    u, v = b.front(0), b.front(1)
+                    if target == 3432:
+                        b.party[0]['没夜之月'] = b.turn + 1
+                    v.charges['免异常'] = 1
+                    before = b.rng.getstate()
+                    self.assertFalse(b.inflict(u, v, '麻痹', chance=.5))
+                    self.assertEqual(bool(u.attempts), version < 15)
+                    self.assertEqual(bool(b.party[1].get('辰律')), version < 15)
+                    self.assertEqual(v.charges['免异常'], 1)
+                    if version >= 15:
+                        self.assertEqual(b.rng.getstate(), before)
+                        # A restriction is allowed by 574. A 100% roll is outside 551.
+                        self.assertFalse(b.inflict(u, v, '瘫痪'))
+                        self.assertEqual(v.charges['免异常'], 0)
+                        self.assertEqual(u.attempts, [('瘫痪', 1)])
+
+    def test_moon_reapplication_stops_at_five_upcoming_turns(self):
+        for version, left in ((14, 9), (15, 5)):
+            b = Battle([3432], [unit(3056, 5000)], rules_version=version)
+            u = b.front(0)
+            u.memory['弥沦之镜'] = 4
+            b.party[1]['没夜之月'] = b.turn + 4
+            b.execute(u, 38551, True)
+            self.assertEqual(b.party[1]['没夜之月'] - b.turn, left)
+
+    def test_moon_only_bans_incoming_non_restrictions_while_active(self):
+        b = Battle([4946], [3432])
+        u, v = b.front(0), b.front(1)
+        b.party[0]['没夜之月'] = b.turn
+        self.assertFalse(b.inflict(u, v, '中毒'))
+        self.assertEqual(u.attempts, [])
+        self.assertTrue(b.inflict(v, v, '流血'))
+        b.party[0].pop('没夜之月')
+        self.assertTrue(b.inflict(u, v, '中毒'))
+
+
 class Armor(unittest.TestCase):
     def test_backpack_marks_on_four_distinct_events(self):
         b = Battle([3432,4930], [4766,4946])

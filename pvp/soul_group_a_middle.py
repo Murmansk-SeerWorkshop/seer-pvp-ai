@@ -262,9 +262,10 @@ def on_attack(b, u, v, c):
         _record(b, u, '减伤前不足 300，尝试睡眠', raw=c.raw)
 
 
-def lethal_damage(b, u, v, kind, amount, c):
+def lethal_damage(b, u, v, kind, amount, c, *, declared=False):
     """341/363/366/410. Check each final packet after shield, cover and sharing."""
-    if (u.soul != 782 or not u.hp or amount < u.hp or u is not b.front(u.side)
+    if (u.soul != 782 or not u.hp or (not declared and amount < u.hp)
+            or u is not b.front(u.side)
             or kind not in ('攻击', '属性', '固定', '百分比', '真实')
             or v is not b.enemy(u) or (c is not None and c.bonus)):
         return
@@ -278,7 +279,8 @@ def lethal_damage(b, u, v, kind, amount, c):
         # Only an actual opposing skill, while its user is still acting,
         # opens the once-per-battle window. Subsequent lethal hits this turn
         # still stop at one HP, without repeating either reaction.
-        if u.memory['艾恩斯·已触发'] or not v.temp['使用技能'] or v.acted:
+        in_action = b.in_action_window(v) if b.rules_version >= 15 else not v.acted
+        if u.memory['艾恩斯·已触发'] or not v.temp['使用技能'] or not in_action:
             return
         u.memory['艾恩斯·已触发'] = 1
         u.give('艾恩斯·保留', 1, removable=False)

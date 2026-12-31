@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 混沌地王莱茵哈特（神谕 3516）魂印 —— 封邪之嶂 / 留魂之蛊（精灵王线批 A，2026-09-24）
 //
@@ -171,8 +172,10 @@ EffectResult diwang_on_enter(BattleContext* ctx, const EffectArgs& args) {
     // DES 470。先记当轮次数再回血，双方同时持蛊时也不会递归重复触发。
     const int holder = ctx->on_stage[owner];
 
-    for (const EventType type : {EventType::EVENT_HEAL_RESTORED, EventType::EVENT_HEAL_AT_FULL}) ctx->event_center_.register_watcher(
-        type, owner, ctx->roundCount, 0, false,
+    // 2025-08-08: only successful recovery is eligible. At full HP the
+    // requested amount is positive, but the carrier received no HP.
+    ctx->event_center_.register_watcher(
+        EventType::EVENT_HEAL_RESTORED, owner, ctx->roundCount, 0, false,
         [owner, holder](BattleContext* c, const BattleEvent& ev) {
             const int opp = 1 - owner;
             if (ev.target != opp || ev.amount <= 0) return;
@@ -182,16 +185,19 @@ EffectResult diwang_on_enter(BattleContext* ctx, const EffectArgs& args) {
             const int stamp = diwang_gu_key(kDiwangGuRound, opp, slot);
             const int cap = diwang_gu_key(kDiwangPubGuCap, opp, slot);
             auto& store = c->plugin_storage;
-            const int used = diwang_pub_get(store, stamp) == c->roundCount ? diwang_pub_get(store, cap) : 0;
+            // A post-debit recovery already spends the next round's allowance.
+            const int window = c->roundCount +
+                int(ev.state >= static_cast<int>(State::BATTLE_ROUND_REDUCTION_NEW_ROUND_END));
+            const int used = diwang_pub_get(store, stamp) == window ? diwang_pub_get(store, cap) : 0;
             if (used >= count) return;
-            diwang_pub_set(store, stamp, c->roundCount);
+            diwang_pub_set(store, stamp, window);
 
             diwang_pub_set(store, cap, used + 1);
             auto& carrier = c->getPet(opp);
             const bool present = c->on_stage[owner] == holder && is_diwang_onstage(c, owner)
                               && c->getPet(owner).hp > 0;
             // 场下的蛊不把击杀记给此时在场的队友。
-            if (present) absorb_hp::take(c, owner, opp, kDiwangGuHealDmg, DamageKind::TRUE_DMG);
+            if (present) absorb_hp::siphon(c, owner, opp, kDiwangGuHealDmg);
             else if (carrier.hp > 0) g_core->deal_true_damage(c, opp, kDiwangGuHealDmg, -1);
         }, WatcherScope::TEAM);
     ctx->event_center_.register_watcher(

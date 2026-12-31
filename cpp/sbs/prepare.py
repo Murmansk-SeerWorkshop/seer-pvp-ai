@@ -14,6 +14,8 @@ PACKAGE_HASH = "ad1e7856a246ca7b5dd41ba71866a5929855d7b00257ca0d888b19823f205cfb
 # The same lock digest is checked against staged Git objects by tools/check_public.py.
 LOCK_HASH = "34bb7eec7c92e2d04c678375cd8d72857cd94359dcbdc67043b445d0a4a8e941"
 ADDITIONS = {
+    "include/astra_shenliu_data.h", "include/astra_shenliu.h",
+    "resources/moves_lib/astra_shenliu.cpp", "resources/soul_lib/astra_shenliu.cpp",
     "include/astra_gear.h", "include/astra_outfit_effects.h", "include/astra_priority.h",
     "resources/moves_lib/astra_catalog.cpp", "resources/soul_lib/astra_catalog.cpp",
     "resources/suit_lib/astra_outfits.cpp",

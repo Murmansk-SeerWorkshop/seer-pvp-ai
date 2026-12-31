@@ -92,8 +92,8 @@ def hit(b, c):
         step, amount, cap = params(38485, 2532)
         n = min(v.maxhp*cap//100, side.get('场下受伤', 0)//step*amount, v.hp)
         if n:
-            b.set_hp(v, v.hp-n, '扣除体力', src=u)
-            if not v.hp:
+            n = b.siphon_hp(u, v, n, legacy_kind='扣除体力')
+            if b.rules_version < 15 and not v.hp:
                 b.blessing(v)
             for p in b.teams[u.side]:
                 if p is not u:

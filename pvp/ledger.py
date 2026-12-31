@@ -16,7 +16,9 @@ loss 是保留体力判定后的直接扣除值（扣血后复活前），recove
 攻击附带 crit 暴击结果、bonus 追加行动和 formula 计算要素。accuracy/crit 的
 probability 与 roll 仅在执行判定时记录，确定性判定不抽随机数。power、attack、
 defense、factor、stab、coefficient、roll、base、multiplier 依次为威力、攻防、
-克制、本系、合并克制本系暴击的系数、随机整数、基础伤害、后续倍率。
+克制、本系、系数、随机整数、基础伤害、后续倍率。单击及旧档系数含暴击。
+规则 15 起普通连击只记一笔，coefficient 只含克制和本系。hits 是次数，
+crit_resist 是本次暴击抗性（非暴击为空），per_hit 是乘次数前的单击初伤。
 属性伤害的 formula 仅含 element 声明系别、base 声明点数、factor 克制倍数。
 
 net 单独从各成员前后血量计算。residual 等于净扣血减去逐条净扣血之和以及副位随主位退场的剩余体力 retired_hp，

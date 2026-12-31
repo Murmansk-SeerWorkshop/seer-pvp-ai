@@ -130,11 +130,9 @@ def dial_drain(b, c, per_mark):
         return False
     if not u.memory['星盘回返']:
         return bool(b.drain(u, v, amount))
-    # As with glossary 470 use a direct debit for 汲取, not an extra hit.
-    before = v.hp
-    b.set_hp(v, max(0, before - amount), '汲取', src=u, reason='星澜')
-    b.heal(u, before - v.hp)
-    return v.hp < before
+    loss = b.siphon_hp(u, v, amount, reason='星澜')
+    b.heal(u, loss)
+    return bool(loss)
 
 
 HOOKS = dict(

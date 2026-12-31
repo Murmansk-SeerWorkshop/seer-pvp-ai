@@ -171,7 +171,8 @@ def hit(b, c, eid, args) -> bool:
             v.charges['封攻'] = args[0]
             return True
     if eid == 2630:
-        gained = b.heal(u, c.damage*args[0]//100)
+        # 2026-12-04. Active recovery after reflection, before defeat.
+        gained = b._recover(u, c.damage*args[0]//100, skill=True, lethal=not u.hp and b.pending_cast_valid(c))
         if gained and 0 < v.hp*100 < v.maxhp*args[1]:
             b.damage(u, v, gained*args[2]//100, '百分比')
         return bool(gained)

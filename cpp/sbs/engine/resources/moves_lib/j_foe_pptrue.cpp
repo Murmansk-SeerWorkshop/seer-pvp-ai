@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 
 //
@@ -9,9 +10,7 @@
 //   - 损 PP 口径 = **对手**当前已损失技能 PP 总和（不是自身——1737 读自身，本条翻转；
 //     `pp < 0` / `maxPP < 0` = 无限 PP 槽，跳过）。
 //   - 第一段 = deal_pink_damage(target, lost_pp×{0}, FIXED)（粉伤即时结算）。
-//   - 转真判定 = signature_true_damage.cpp 1737 **免疫型**：
-//     `resolvedPink.target == target && final <= 0 && absorbed == 0` → 额外
-//     deal_true_damage(target, r.raw)（等量）；护罩吃光（absorbed>0）不算免疫、不转真。
+//   - 1668 判未受到，包含护罩全额吸收。1737 才要求明确免疫。
 //   - 行参在位即消费：{0} 显式 0/负 = 不结算（不退默认系数）。
 //   - 审计槽：991668100+owner = 对手已损失 PP 总和；991668101+owner = 固定伤害量；
 //     991668102+owner = 转真量（0 = 未转）。
@@ -28,6 +27,7 @@
 // 场景回归：test/scenario/scenario_6320_foe_pptrue.cpp（号段 6320-6329）。
 
 #include "common.h"
+#include "../absorb.h"
 
 namespace {
 
@@ -69,11 +69,8 @@ EffectResult effect_1668_foe_lost_pp_fixed_true(BattleContext* ctx, const Effect
     if (amount <= 0 || !g_core || !g_core->deal_pink_damage) {
         return EffectResult::kOk;
     }
-    (void)g_core->deal_pink_damage(ctx, target, amount, DamageKind::FIXED, owner);
-    // 转真判定：读**刚才那一段**的即时结算结果（1737 同款免疫型判据）。
-    const PinkDamageResolved& r = ctx->resolvedPink;
-    if (r.target == target && r.final <= 0 && r.absorbed == 0
-        && g_core->deal_true_damage) {
+    const auto r = absorb_hp::take(ctx, owner, target, amount, DamageKind::FIXED, 0);
+    if (r.unreceived && g_core->deal_true_damage) {
         (void)g_core->deal_true_damage(ctx, target, r.raw, owner);
         j299_set_storage(ctx, kTrueAuditBase + owner, r.raw);
     }

@@ -7,7 +7,7 @@ from enum import IntEnum
 from functools import lru_cache
 import json
 from pathlib import Path
-from .terms import combat, references
+from .terms import combat, references, supplement
 
 
 # Four regular slots and a separate fifth. No synthetic moves or fallback names.
@@ -70,7 +70,12 @@ _ELEMENTS = combat()['elements']
 _ORDER = sorted(_ELEMENTS, key=int)
 _PAIRS = {(_ELEMENTS[a], _ELEMENTS[d]): factor
           for a in _ORDER for d, factor in zip(_ORDER, combat()['relations'][a], strict=True)}
-_TYPES = {k: ''.join(_ELEMENTS[str(i)] for i in ids) for k, ids in combat()['combinations'].items()}
+_COMBINATIONS = combat()['combinations'].copy()
+for _id, _pair in supplement()['combinations'].items():
+    if _id in _COMBINATIONS:
+        raise ValueError(f'新增系别编号冲突 {_id}')
+    _COMBINATIONS[_id] = _pair
+_TYPES = {k: ''.join(_ELEMENTS[str(i)] for i in ids) for k, ids in _COMBINATIONS.items()}
 _SINGLE = tuple(_ELEMENTS.values())
 
 
@@ -121,6 +126,17 @@ def base_damage(power, attack, defense, multiplier, roll):
     if power <= 0 or not multiplier:
         return 0
     return int((42*power*attack + 100*defense)*multiplier*roll/(50*defense*255))
+
+
+def combo_damage(power, attack, defense, multiplier, roll, hits, crit_resist=None):
+    """Ordinary one-turn combo. See MECHANICS_REFERENCES 137, 139 and 140."""
+    if power <= 0 or not multiplier:
+        return 0
+    typed = int((42*power*attack + 100*defense)*multiplier / (50*defense))
+    per_hit = typed * roll // 255
+    if crit_resist is not None:
+        per_hit = 2 * int(per_hit * max(0, 100-crit_resist) // 100)
+    return per_hit * hits
 
 
 @lru_cache(None)

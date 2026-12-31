@@ -115,6 +115,7 @@ def dream_blocked(b, c):
 
 def pierces(u, mid, *, rules_version=CURRENT_RULES):
     return (mid in PIERCE or (u.trial_only and trial_effects.has(mid, 699, rules_version=rules_version))
+            or (mid == 38697 and u.trial_only and trial_effects.has(mid, 2649, rules_version=rules_version))
             or (rules_version >= 6 and bool(u.value('彻霄穿免攻')))
             or u.spend('穿免攻'))
 
@@ -248,6 +249,9 @@ def used(b, c):
         rong.after_attack(b, c)
     if u.hp:
         registry.move_hook(b, 'used', c)
+    elif b.pending_cast_valid(c):
+        # A pending defeat must not activate unrelated on-use effects.
+        registry.recover_before_defeat(b, c)
 
 
 def after_use(b, c):

@@ -89,6 +89,17 @@ class TrialKThunder(unittest.TestCase):
 
 
 class TrialKIceAndFight(unittest.TestCase):
+    def test_2532_true_siphon_only_restores_the_actual_loss_to_the_bench(self):
+        b = Battle([4942, 3524], [2724], experimental=True, audit=True)
+        u, p = b.teams[0]
+        v = b.front(1)
+        b.set_hp(p, 1, '消耗')
+        b.set_hp(v, 43, '消耗')
+        b.party[0]['场下受伤'] = 520
+        b.execute(u, 29444, True)
+        self.assertEqual((v.hp, p.hp), (1, 43))
+        self.assertFalse(any(e['residual'] for e in b.ledger.report(b)['net']))
+
     def test_2532_cumulative_lost_bench_hp_per_260_direct_loss_and_all_reserves(self):
         bench = [dict(uid=uid, panel={'hp': 1800}) for uid in (4000, 3524)]
         b, c = fixture(4942, 29444, reserves=bench)

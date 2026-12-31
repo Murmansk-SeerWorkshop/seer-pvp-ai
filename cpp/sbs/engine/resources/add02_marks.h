@@ -1,13 +1,19 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #pragma once
 // effect_des 549–553。队伍的到期回合存入首槽持久账，换宠保留。
 namespace five {
+// Used by both plugins and the damage primitive. Avoid the plugin export header.
+inline int mark_int(const std::any& raw, int fallback = 0) {
+    auto* value = std::any_cast<int>(&raw);
+    return value ? *value : fallback;
+}
 enum Kind { Metal, Wood, Water, Rock };
 inline bool host(BattleContext *c, int s) { return c->find_mark_in_roster(s, 2533) >= 0; }   // 在出战背包且未消逝
 inline auto &ledger(BattleContext *c, int s) { return c->seerRobot[s].elfPets[0].soulmark_storage; }
 inline int left(BattleContext *c, int s, int k) {
     auto &m = ledger(c, s);
     auto it = m.find(253310 + k);
-    return it == m.end() ? 0 : std::max(0, any_int_or(it->second) - c->roundCount);
+    return it == m.end() ? 0 : std::max(0, mark_int(it->second) - c->roundCount);
 }
 inline int total(BattleContext *c, bool turns = false) {
     int n = 0;
@@ -28,9 +34,9 @@ inline void sample(BattleContext *c, int s) {
     auto &m = ledger(c, s);
     for (int j = 0; j < 6; j++) {
         auto &p = c->seerRobot[s].elfPets[j];
-        int old = any_int_or(m[253330 + j], p.hp);
-        if (j != c->on_stage[s] && old > p.hp && any_int_or(m[253340 + j]))
-            m[253320] = any_int_or(m[253320]) + old - std::max(0, p.hp);
+        int old = mark_int(m[253330 + j], p.hp);
+        if (j != c->on_stage[s] && old > p.hp && mark_int(m[253340 + j]))
+            m[253320] = mark_int(m[253320]) + old - std::max(0, p.hp);
         m[253330 + j] = p.hp;
         m[253340 + j] = int(j != c->on_stage[s]);
     }

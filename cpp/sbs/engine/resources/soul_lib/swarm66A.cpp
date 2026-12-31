@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 
 #include "pets_a_stage.h"
 #include "../add05_rules.h"
@@ -47,19 +48,22 @@ EffectResult enter(C c,N a){
         apply(c,s,p.soulMark.args.owned_int_args.at(0));
     if(p.soulMark.id==2236){
         // 引擎巅峰建队统一为满级。伤害耗尽在死亡裁决之前，秒杀与献祭不发此信号。
-        c->event_center_.register_watcher(EventType::EVENT_HP_EXHAUSTED,s,c->roundCount,0,false,
-            [s,t](C b,const BattleEvent& e){
-                auto& host=b->getPet(s);
-                if(e.target!=s||host.hp>0||!host.soulmark_storage.emplace(223601,true).second)return;
-                g_core->clear_stat_boosts(b,t);
-                g_core->break_round_effects(b,t);
-                g_core->heal_amount(b,s,resolve_pet_max_hp(host));
-                for(int i=0;i<5;++i)g_core->pp_restore_slot(b,s,b->on_stage[s],i);
-                if(host.hp>0){
-                    host.shield_bank_.add(ShieldBank::kSoulShieldPriority,host.hp,2236,0);
-                    host.hood_bank_.add(ShieldBank::kSoulShieldPriority,host.hp,2236,0);
-                }
-            },WatcherScope::ON_STAGE,c->watcher_valid_id[s],2236,BattleCallbackCopy::Audited);
+        for (auto type : {EventType::EVENT_HP_EXHAUSTED, EventType::EVENT_LETHAL_DAMAGE_TAKEN}) {
+            c->event_center_.register_watcher(type,s,c->roundCount,0,false,
+                [s,t](C b,const BattleEvent& e){
+                    auto& host=b->getPet(s);
+                    if (e.target != s || (host.hp > 0 && e.type != EventType::EVENT_LETHAL_DAMAGE_TAKEN)
+                        || !host.soulmark_storage.emplace(223601, true).second) return;
+                    g_core->clear_stat_boosts(b,t);
+                    g_core->break_round_effects(b,t);
+                    g_core->heal_amount(b,s,resolve_pet_max_hp(host));
+                    for(int i=0;i<5;++i)g_core->pp_restore_slot(b,s,b->on_stage[s],i);
+                    if(host.hp>0){
+                        host.shield_bank_.add(ShieldBank::kSoulShieldPriority,host.hp,2236,0);
+                        host.hood_bank_.add(ShieldBank::kSoulShieldPriority,host.hp,2236,0);
+                    }
+                },WatcherScope::ON_STAGE,c->watcher_valid_id[s],2236,BattleCallbackCopy::Audited);
+        }
     }else if(p.soulMark.id==2237){
         auto& v=p.numericalProperties.arr;
         v[0]=v[1]=std::max(v[0],v[1]);

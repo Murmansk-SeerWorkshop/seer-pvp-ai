@@ -177,6 +177,18 @@ class TrialMiddleHits(unittest.TestCase):
                     self.assertIs(hit(b, c, eid), active)
                     self.assertEqual(c.target.hp, 1000-(base//3*8//10 if active else 0))
 
+    def test_1298_offstage_true_debit_counts_only_hp_lost_after_the_floor(self):
+        b, c = fixture(3550, 31577, bench=(dict(uid=3389, panel={'hp': 1000}),))
+        b.rules_version = 15
+        p = b.teams[1][1]
+        b.set_hp(p, 72, '消耗')
+        c.target.stages['spa'] = 2
+        self.assertTrue(hit(b, c, 1298))
+        self.assertEqual(p.hp, 1)
+        self.assertEqual(b.party[1].get('场下受伤'), 71)
+        packets = [e for e in b.ledger.report(b)['events'] if e['kind'] == '真实']
+        self.assertEqual([e['loss'] for e in packets], [71])
+
     def test_1298_success_selects_a_living_reserve_and_leaves_at_least_one(self):
         for hp, protected, after in ((900, False, 650), (250, False, 1), (50, True, 50)):
             b, c = fixture(3550, 31577, bench=(3491, dict(uid=3389, panel={'hp': 1003})))

@@ -47,6 +47,14 @@ class Replays(unittest.TestCase):
                 self.assertEqual(events[0]['loss'], events[1]['recovered'])
                 self.check_replay(m)
 
+    def test_1011_block_debits_the_attacker_as_true_damage(self):
+        m = Match(team(4808, True), team(4163, False), seed=1, experimental=True)
+        m.play(29128, 34778)
+        packets = [e for e in m.battle.ledger.report(m.battle)['events'] if e['skill'] == 34778]
+        self.assertEqual((packets[0]['kind'], packets[0]['loss']), ('攻击', 0))
+        self.assertEqual((packets[1]['kind'], packets[1]['loss']), ('真实', packets[0]['raw']))
+        self.check_replay(m)
+
     def test_1011_recognizes_696_on_either_side(self):
         for owner in (0, 1):
             teams = [team(4808, True), team(4163, False)]

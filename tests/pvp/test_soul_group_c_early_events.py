@@ -307,7 +307,7 @@ class DragonAndFallEvents(unittest.TestCase):
             self.assertGreater(c.hits, 1)
             events = b.ledger.report(b)['events']
             attacks = [e for e in events if e['kind'] == '攻击']
-            self.assertEqual(len(attacks), c.hits)
+            self.assertEqual([e['formula']['hits'] for e in attacks], [c.hits])
             if foe == 2724:
                 self.assertTrue(all(e['crit'] for e in attacks))
             self.assertEqual([e['loss'] for e in events if e['kind'] != '攻击'],

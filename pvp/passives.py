@@ -113,7 +113,10 @@ def blocks_status_attempt(b, src, chance):
     return False
 
 
-def blocks_incoming_status(b, src, dst, status):
+def blocks_incoming_status(b, src, dst, status, chance=None):
+    # 551/574. An existing ban prevents the attempt itself, unlike immunity.
+    if chance is not None and chance <= .5 and armor.active(b, src.side, armor.WOOD):
+        return True
     if (dst.uid == 3432 and status not in RESTRICT
             and b.party[src.side].get('没夜之月', 0) >= b.turn):
         b.note(src, '没夜之月阻止附加' + status)

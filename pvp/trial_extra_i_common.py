@@ -50,10 +50,10 @@ def active(b, u, sid, eid):
     return bool(u.hp and b.front(u.side) is u and u.value(key(sid, eid)) == sid)
 
 
-def applied(b, u, v, name, percent=100, turns=1, *, later=False):
+def applied(b, u, v, name, percent=100, turns=1, *, later=False, on_trigger=None):
     # Glossary 319. Conversion to 星赐 does not extend the requested ailment.
     before = v.status.get(name, 0)
-    return (b.inflict(u, v, name, turns, chance=percent/100, later=later)
+    return (b.inflict(u, v, name, turns, chance=percent/100, later=later, on_trigger=on_trigger)
             and v.status.get(name, 0) > before)
 
 

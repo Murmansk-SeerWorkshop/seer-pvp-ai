@@ -1,6 +1,7 @@
 // Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <astra_outfit_effects.h>
+#include <astra_shenliu.h>
 #include <primitives/heal_scaling.h>
 #include <effects/next_anomaly_conversion.h>
 #include <effects/add11_anomaly.h>
@@ -25,6 +26,8 @@
 #include <entities/elf-pet.h>
 #include <entities/mark.h>
 #include <fsm/battleContext.h>
+#include "../../resources/gaia_wudao_runtime.h"
+#include "../../resources/soul_lib/add02_water.h"
 #include <fsm/state.h>
 #include <effects/damage_pipeline.h>          // 属性伤害只跑管线子集（锁伤/挡伤阶段）
 #include <numerical-calculation/calculation.h>   // 属性伤害的克制倍数（calculateRestraintMultiples）
@@ -191,6 +194,23 @@ static int roll_anomaly_duration(BattleContext* ctx, int anomaly_id, int actor, 
         ChanceSingleton::ConsumeDraw);
 }
 
+// References 005/062. Apply original modern attachment bans before recording an
+// attempt, rolling probability or spending immunity. Reflection has its own path.
+static bool attachment_forbidden(BattleContext* ctx, int actor, int target, int id, int pct) {
+    if (actor < 0 || actor > 1) return false;
+    if (ctx->rule_center_.has_attach_ban(actor, RuleCenter::kAttachBanAnomaly,
+                                        state_coverage_bit(ctx->currentState), ctx->roundCount))
+        return true;
+    if (actor != 1 - target) return false;
+    if (pct >= 0 && pct <= 50 && five::left(ctx, actor, five::Wood) > 0) return true;  // 551
+    if (ctx->getPet(target).id != 3432 ||
+        is_restriction_abnormal_status(static_cast<AbnormalStatusId>(id))) return false;
+    auto it = ctx->plugin_storage.find(2555740 + actor);  // 574, add06_moon.h
+    if (it == ctx->plugin_storage.end()) return false;
+    const auto* turns = std::any_cast<int>(&it->second);
+    return turns && *turns > 0;
+}
+
 // 内部实现。reflect_depth = 反弹深度（0=原生施加；1=反弹回来：不再反弹、不过抗性）。
 // channel = 施加通道（Modern=全检查链；Ancient=主动毒：只查古代层免疫、跳抗性/转化、不反弹）。
 // chance_pct = 施加方**申报的概率**（<0 = 未申报，闸门不介入；见 battle_primitives.h 注）。
@@ -224,19 +244,8 @@ static ApplyAnomalyResult apply_anomaly_impl(BattleContext* ctx,
         return ApplyAnomalyResult::TARGET_DEFEATED;
     }
 
-    // [2.0] **附加禁令**（ATTACH_BAN，2026-09-20 神觉·米斯蒂克 4676 引入，用户拍板的
-    // "查询式保护"落点）：actor 一侧的攻击技能无法附加异常状态——原语入口查询，**不是**
-    // 给被保护方上一段免疫（那会把回合开始前/结束后的异常也挡掉）。
-    //   · 只拦 **Modern 通道**（用户拍板"不拦"古早主动毒；Raw 被动毒同样不查）；
-    //   · 只拦 **reflect_depth==0 的原生施加**——弹控**弹回来**的异常（depth==1）不拦
-    //     （机制解析口径："对手无法附加异常"不能免疫被弹回来的异常，枫眠弹控反弹睡眠）；
-    //   · 窗口在票上（coverage=行动段时点位 + register_round/remaining_rounds），见
-    //     RuleCenter::has_attach_ban——回合开始前/结束后的施加天然不命中 coverage。
-    // ⚠️ 排在 [2.1] 砥砺置位之前：被禁令挡在门外的施加**没执行过**，不算砥砺条件位。
-    if (channel == AnomalyChannel::Modern && reflect_depth == 0 && actor >= 0 && actor <= 1
-        && ctx->rule_center_.has_attach_ban(actor, RuleCenter::kAttachBanAnomaly,
-                                            state_coverage_bit(ctx->currentState),
-                                            ctx->roundCount)) {
+    if (channel == AnomalyChannel::Modern && reflect_depth == 0 &&
+        attachment_forbidden(ctx, actor, target, anomaly_id, chance_pct)) {
         return ApplyAnomalyResult::BLOCKED_BY_EFFECT;
     }
 
@@ -605,6 +614,11 @@ RandomAnomalyResult attach_random_anomalies(BattleContext* ctx,
     if (pool.empty()) {
         return out;
     }
+    // A mixed pool still draws from its original distribution. Never replace a
+    // blocked result with another draw. A wholly forbidden clause has no attempt.
+    if (std::ranges::all_of(pool, [&](int id) {
+            return attachment_forbidden(ctx, actor, target, id, probability_pct);
+        })) return out;
     out.requested = std::min(count, static_cast<int>(pool.size()));
     // ② 概率门：整个子句一次（同插件侧 roll_percent 语义：<100 时消耗一次百分比掷点）。
     // ⚠️ 掷骰**之前**先过闸门（亮节族）——与三个施加原语的 chance_pct 是同一道门。
@@ -1156,6 +1170,50 @@ static void record_landed_hit(BattleContext* ctx, int target, int actor, int amo
 // 流程：PERCENT 换算 → 填 resolvedPink → 跑管线（增粉/抗性/特效免减/上限/护罩/检测）
 //       → 剩余 > 0 才扣体力 + 发事件。
 // ----------------------------------------------------------------
+// A lethal packet still credits the full damage. Recovery is attempted before
+// defeat notification and never for HP consumption, instant KO or bench damage.
+static void shenliu_after_loss(BattleContext* c, int s, int actor, int loss, DamageKind kind) {
+    namespace sl = shenliu;
+    if (loss<=0) return;
+    auto& p=c->getPet(s);
+    if (kind==DamageKind::NORMAL && actor==1-s && sl::miracle(c,actor,2)
+            && c->getPet(actor).hp>0)
+        heal_amount(c,actor,loss*(sl::owner(c->getPet(actor)) ? 45 : 15)/100);
+    if (p.hp>0) return;
+    if (sl::owner(p)) {
+        int n=sl::get(p.on_stage_storage,sl::tickets);
+        if (n>0) {
+            p.on_stage_storage[sl::tickets]=n-1;
+            heal_amount(c,s,1);
+            return;
+        }
+        int ids[3], count=0;
+        for (int k=1;k<=3;++k) if (sl::miracle(c,s,k)) ids[count++]=k;
+        if (!count) return;
+        const int i=c->choose_legacy_range(0,count-1,chance_site(ChanceSiteKind::SoulMark,2584,0,s,s),
+                                           ChanceSingleton::ConsumeDraw);
+        c->plugin_storage.erase(sl::group(s,ids[i],true));
+        heal_amount(c,s,1);
+        apply_anomaly(c,1-s,int(AbnormalStatusId::Sleep),1,s);
+    } else if (!c->block_offstage_to_onstage && !gaia_bench_target_locked(c, s)) {
+        for (int slot=0;slot<6;++slot) {
+            auto& ally=c->seerRobot[s].elfPets[slot];
+            auto& m=ally.soulmark_storage;
+            if (!sl::owner(ally) || ally.hp<=0 || m.contains(sl::rescued)) continue;
+            // 552. Only an actual bench target can trigger the opposing water seal.
+            if (add02_water_blocks(c, s, s)) return;
+            m[sl::rescued]=1;
+            heal_amount(c,s,1);
+            if (p.hp>0) {
+                m[sl::arrival]=1;
+                // 1 means random expulsion, 2..7 select the rescuer's slot.
+                c->forced_expel_pending[s]=slot+2;
+            }
+            return;
+        }
+    }
+}
+
 static int run_pink_damage(BattleContext* ctx, int target, int amount,
                             DamageKind kind, int actor) {
     ElfPet& pet = ctx->getPet(target);
@@ -1177,6 +1235,7 @@ static int run_pink_damage(BattleContext* ctx, int target, int amount,
     r = PinkDamageResolved{};
     r.target = target;
     r.actor = actor;
+    if (shenliu::window(ctx,target,shenliu::fire_until,shenliu::fire_epoch)) value=value*2/3;
     r.tier = (kind == DamageKind::FIXED) ? PinkDamageTier::FIXED : PinkDamageTier::PERCENT;
     r.raw = value;    // 粉转真按**原始量**转（不是被免减后的量）
     r.final = value;
@@ -1226,6 +1285,7 @@ static int run_pink_damage(BattleContext* ctx, int target, int amount,
     //    免得 watcher 靠 `ev.state` 反推这是不是粉伤时点。
     ctx->event_center_.emit(BattleEvent{EventType::EVENT_TAKE_PINK_DAMAGE, actor, target,
                                         actual_damage, static_cast<int>(ctx->currentState)});
+    shenliu_after_loss(ctx,target,actor,actual_damage,kind);
     emit_hp_exhausted(ctx, actor, target, kind);
     // 受到伤害事件（第三方"受到攻击伤害后/受高伤/受低伤"监听），amount = 实际扣血。
     // 带上 emit 当时的 FSM 时点：watcher 在 drain 时才跑，那时 currentState 已经推进，
@@ -1361,6 +1421,7 @@ int land_resolved_attack(BattleContext* ctx, int target, int amount, DamageKind 
     take_damage_ev.damage_kind = static_cast<int>(kind);
     take_damage_ev.lethal_damage = actual_damage > 0 && actual_damage == hp_before;
     ctx->event_center_.emit(take_damage_ev);
+    shenliu_after_loss(ctx,target,actor,actual_damage,kind);
     emit_hp_exhausted(ctx, actor, target, kind);
     return actual_damage;
 }
@@ -1464,6 +1525,7 @@ FixedDamageResult deal_attribute_damage(BattleContext* ctx, int target, int poin
                           | (pierce_limit ? 0u : DamagePipeline::phase_bit(DamagePhase::CAP));
     ctx->damage_pipeline_.run(ctx, actor, target, phases);
     const int final_amount = d.final;
+    const int recovery = d.attribute_recovery;
     ctx->resolvedDamage = saved;    // 恢复在途快照后再落血（落血不读快照）
 
     if (final_amount <= 0) {
@@ -1471,7 +1533,10 @@ FixedDamageResult deal_attribute_damage(BattleContext* ctx, int target, int poin
     }
     // 落血走 `deal_damage(ATTRIBUTE)`：**跳过护盾吸收** → 扣血 → EVENT_TAKE_DAMAGE + 死亡归因。
     // ⚠️ 不复用 apply_resolved_damage —— 它读 `ctx->resolvedDamage`（此刻已恢复成在途值）。
+    const int slot = ctx->on_stage[target];
     deal_damage(ctx, target, final_amount, DamageKind::ATTRIBUTE, actor);
+    if (recovery > 0 && ctx->on_stage[target] == slot && ctx->getPet(target).hp > 0)
+        heal_amount(ctx, target, recovery);
     return ctx->getPet(target).hp <= 0 ? FixedDamageResult::TARGET_DEFEATED
                                        : FixedDamageResult::SUCCESS;
 }

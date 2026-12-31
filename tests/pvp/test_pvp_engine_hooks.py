@@ -704,7 +704,7 @@ class SoulEvents(unittest.TestCase):
         c = b.execute(b.front(0), 36147, True)
         hits = [e for e in b.ledger.report(b)['events'] if e['kind'] == '攻击']
         self.assertEqual((c.hits, b.priority(0, 36147)), (14, 2))
-        self.assertEqual([e['formula']['multiplier'] for e in hits], [2]*14)
+        self.assertEqual([(e['formula']['hits'], e['formula']['multiplier']) for e in hits], [(14, 2)])
         b.switch(0, 2)
         self.assertEqual(b.priority(0, 31663), 0)
         b.switch(0, 1)

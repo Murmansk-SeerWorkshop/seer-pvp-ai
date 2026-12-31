@@ -109,6 +109,7 @@ CORE_TESTS = (
     "tests.pvp.test_trial_extra_l_upper",
     "tests.pvp.test_trial_session",
     "tests.pvp.test_expansion",
+    "tests.pvp.test_shenliu",
     "tests.pvp.test_soul_dispatch",
     "tests.pvp.test_soul_group_a",
     "tests.pvp.test_soul_group_c_early_events",

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include "use_window.h"
 #include <utils/sbs_rand.h>
@@ -312,11 +313,9 @@ EffectResult effect_2319_fifth(BattleContext* ctx, const EffectArgs& args) {
     const int opp = 1 - owner;
     const int gu = diwang_gu_count(ctx, opp);
     const int amount = def_sum * (pct + gu * per_gu) / 100;
-    if (g_core->deal_pink_damage) {
-        g_core->deal_pink_damage(ctx, target, amount, DamageKind::PERCENT_VALUE, owner);
-    }
+    const auto hit = absorb_hp::take(ctx, owner, target, amount, DamageKind::PERCENT_VALUE, 0);
     // "对手未受到百分比伤害时"：本次之后仍未受 → +1 嶂；每层嶂种 1 蛊。
-    if (ctx->resolvedPink.final <= 0) {
+    if (hit.unreceived) {
         diwang_add_zhang(ctx, owner);
         diwang_plant_gu(ctx, opp, diwang_pub_get(ctx->plugin_storage, kDiwangPubZhang + owner));
     }

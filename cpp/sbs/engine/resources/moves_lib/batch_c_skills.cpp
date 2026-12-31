@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 技能组批产 · C 组（2026-09-27，工单：docs_local/docs/05-任务清单/技能组批产工单.md）
 //
@@ -1543,7 +1544,7 @@ EffectResult effect_2492_clear_banks_lock(BattleContext* ctx, const EffectArgs& 
 
 EffectResult drain2493(BattleContext* c,const EffectArgs& a){
     const int s=a.int_args[0];
-    absorb_hp::take(c,s,1-s,a.int_args[1],DamageKind::TRUE_DMG);
+    absorb_hp::siphon(c, s, 1-s, a.int_args[1]);
     return EffectResult::kOk;
 }
 EffectResult effect_2493_pp_restore_drain(BattleContext* c,const EffectArgs& a){

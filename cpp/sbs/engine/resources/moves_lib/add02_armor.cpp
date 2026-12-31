@@ -1,6 +1,8 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 
 #include "add02_common.h"
 #include "../add02_marks.h"
+#include "../absorb.h"
 namespace {
 using namespace add02;
 R blind(C *c, A a) {
@@ -75,11 +77,11 @@ R siphon(C *c, A a) {
     n = std::min(n, max_hp_of(c, t) * a.int_args[4] / 100);
     if (n <= 0) return ok;
 
-    if (c->getPet(t).hp <= 0) return ok;
-    g_core->deal_true_damage(c, t, n, s);
+    const int taken = absorb_hp::siphon_loss(c, s, t, n);
+    if (taken <= 0) return ok;
     for (int j = 0; j < 6; j++) {
         auto &p = c->seerRobot[s].elfPets[j];
-        if (j != c->on_stage[s] && p.hp > 0) p.hp = std::min(p.numericalBase.arr[5], p.hp + n);
+        if (j != c->on_stage[s] && p.hp > 0) p.hp = std::min(p.numericalBase.arr[5], p.hp + taken);
     }
     return ok;
 }

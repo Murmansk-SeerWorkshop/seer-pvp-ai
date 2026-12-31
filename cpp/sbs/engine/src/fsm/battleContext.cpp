@@ -1,6 +1,7 @@
 // Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <effects/add11_anomaly.h>
+#include <astra_shenliu.h>
 #include <effects/duel_defeat.h>
 #include <primitives/add02_skill_heal.h>
 #include <fsm/battleContext.h>
@@ -680,6 +681,10 @@ void BattleContext::install_default_damage_reduction() {
                         ctx->resolvedDamage.reduce_general(pct);
                     }
                 }
+                if (shenliu::window(ctx,defender,shenliu::water_until,shenliu::water_epoch))
+                    ctx->resolvedDamage.reduce_general(50);
+                if (const int pct=shenliu::harmony(ctx,defender))
+                    ctx->resolvedDamage.reduce_extra(pct);
                 for (int pct : ctx->damage_reduce_mul[defender]) {
                     if (pct != 0) {
                         ctx->resolvedDamage.reduce_extra(pct);

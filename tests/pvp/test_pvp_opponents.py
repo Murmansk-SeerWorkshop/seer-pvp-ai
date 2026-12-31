@@ -190,6 +190,65 @@ class Wuwei(unittest.TestCase):
 
 
 class Sate(unittest.TestCase):
+    def test_missing_fifth_or_dynamic_fifth_uses_only_the_current_cast(self):
+        from pvp import sand
+        from pvp.state import Cast
+
+        for side in (0, 1):
+            for enemy, regular, fifth in ((2724, 12011, None), (4677, 37515, 28810), (4706, 37641, 28886)):
+                lineup = [[enemy], [dict(uid=4354, panel={'hp': 1000})]]
+                b = Battle(*(lineup[::-1] if side else lineup), experimental=True)
+                u, v = b.front(side), b.front(1-side)
+                sand.start(b, v)
+                for sid in (regular, fifth):
+                    if sid is None:
+                        continue
+                    with self.subTest(side=side, enemy=enemy, skill=sid):
+                        c = Cast(u, v, b.effective_move(u, sid), True, factor=1.0)
+                        self.assertEqual(sand.cap(b, v, u, 2000, c), 500 if sid == fifth else 250)
+
+    def test_attribute_limit_heals_only_after_loss_and_while_alive(self):
+        from pvp import sand
+
+        for version, hp, expected in ((14, 1000, 0), (15, 1000, 1000), (15, 250, 0)):
+            b = Battle([2724], [dict(uid=4354, panel={'hp': 1000})],
+                       experimental=True, rules_version=version)
+            u, v = b.front(0), b.front(1)
+            sand.start(b, v)
+            v.hp = hp
+            loss = b.element_damage(u, v, 10000, '普通')
+            self.assertEqual((loss, v.hp), (250 if version >= 15 else 1000, expected))
+
+    def test_siphon_is_true_damage_and_cannot_take_retained_hp(self):
+        from pvp import sand
+        from pvp.state import Cast
+
+        for version, expected_hp, recovered in ((14, 0, 37), (15, 1, 36)):
+            b = Battle([4354], [2724], experimental=True, rules_version=version, audit=True)
+            u, v = b.front(0), b.front(1)
+            b.set_hp(u, 50, '消耗')
+            b.set_hp(v, 37, '消耗')
+            v.cover = 100
+            sand.hit(b, Cast(u, v, u.skills[38118], True))
+            self.assertEqual((v.hp, v.cover, u.hp), (expected_hp, 100, 50 + recovered))
+            if version == 15:
+                packets = [e['loss'] for e in b.ledger.report(b)['events'] if e['kind'] == '真实']
+                self.assertEqual(packets, [36])
+                self.assertFalse(any(e['residual'] for e in b.ledger.report(b)['net']))
+
+    def test_sick_target_instead_takes_fixed_damage_absorbed_by_cover(self):
+        from pvp import sand
+        from pvp.state import Cast
+
+        b = Battle([4354], [2724], experimental=True, audit=True)
+        u, v = b.front(0), b.front(1)
+        v.status['烧伤'] = 1
+        v.cover = 1000
+        sand.hit(b, Cast(u, v, u.skills[38118], True))
+        self.assertEqual(v.hp, v.maxhp)
+        self.assertLess(v.cover, 1000)
+        self.assertNotIn('真实', [e['kind'] for e in b.ledger.report(b)['events']])
+
     def test_sand_dodge_has_no_sleep_or_debuff_from_sheila(self):
         b,u,v=duel(4354,target=4422,hp=30000)
         b.execute(u,27923,True)

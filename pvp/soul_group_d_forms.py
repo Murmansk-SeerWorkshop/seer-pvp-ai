@@ -180,6 +180,10 @@ def dealt_damage(b, u, v, kind, loss, c):
     if not v.hp:
         u.charges['免攻'] = max(1, u.charges['免攻'])
         _record(b, u, '致死伤害后免疫下次攻击', kind=kind, loss=loss)
+    elif b.rules_version >= 15 and not v.memory['消逝']:
+        from .trial_souls import get_hook
+        if hook := get_hook(b, v, 'declared_lethal'):
+            hook(b, v, u, kind, loss, c, declared=True)
 
 
 def _reroll(b, u):

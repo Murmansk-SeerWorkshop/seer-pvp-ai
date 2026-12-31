@@ -4,7 +4,7 @@
 // that cannot be equipped together. A legal cast is not evidence of accuracy.
 namespace learnset {
 using Key = std::array<int,3>;
-constexpr char digest[] = "ba6d41bd69fa8f22155e4bf632271d828bc37389ab879a3a1a198324bc25ce90";
+constexpr char digest[] = "c30729fbd6a433363b9f0a946865efa0f5a5813796c7d3b128f47ee0621716c7";
 
 // Equip the actual common trait before entry so 2569 has a legal target.
 void instant_kill_trait(ElfPet& p) {
@@ -16,8 +16,8 @@ void instant_kill_trait(ElfPet& p) {
 
 int sweep(const Roster& pool,const fs::path& manifest) {
     std::ifstream input(manifest,std::ios::binary);
-    const auto rows=Json::parse(pinned_input(input,1441768,digest));
-    require(rows.size()==241 && pool.report().at("eligible").size()==241, "not the current union");
+    const auto rows=Json::parse(pinned_input(input,1444604,digest));
+    require(rows.size()==242 && pool.report().at("eligible").size()==242, "not the current union");
     auto& repo=official_data::OfficialDataStore::instance().repository();
     std::set<Key> requested,cast,hit;
     std::set<std::pair<int,int>> moves,icons,used_moves,used_marks;
@@ -124,7 +124,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
             }
         }
     }
-    require(requested.size()==6061 && moves.size()==4741 && icons.size()==301, "incomplete cross-product");
+    require(requested.size()==6078 && moves.size()==4758 && icons.size()==302, "incomplete cross-product");
     std::vector<Key> skipped, missed;
     std::ranges::set_difference(requested,cast,std::back_inserter(skipped));
     std::ranges::set_difference(cast,hit,std::back_inserter(missed));
@@ -138,7 +138,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     // actually fire. The other two are explicit carried-only attacks.
     const std::vector<Key> zero_accuracy = {{4364,1588,35847}, {4364,2080,35847}};
     return errors.empty() && unavailable==0 && skipped==zero_pp && missed==zero_accuracy &&
-        used_moves.size()==4739 &&
-        used_marks.size()==301 ? 0 : 1;
+        used_moves.size()==4756 &&
+        used_marks.size()==302 ? 0 : 1;
 }
 }  // namespace learnset

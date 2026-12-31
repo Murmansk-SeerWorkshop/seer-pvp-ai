@@ -280,7 +280,7 @@ def used(b, u, v, sid, eid, a, c):
     if eid == 1814 and active(b, u, sid, eid):
         return applied(b, u, v, status_name(a[2]), a[1]) or bool(b.drain(u, v, v.maxhp // a[3]))
     if eid == 2312 and (amount := u.value(key(sid, eid))):
-        if not b.damage(u, v, amount, '百分比'):
+        if b.pink_result(u, v, amount)[1]:
             for name in draw(b, u, sorted((set(CONTROL) | WEAK) - RESTRICT), a[3]):
                 b.inflict(u, v, name)
         return True

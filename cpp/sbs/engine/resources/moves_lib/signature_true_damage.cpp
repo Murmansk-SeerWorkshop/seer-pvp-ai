@@ -4,6 +4,7 @@
 //
 // （2026-09-17 从 lib_1.cpp 按家族拆分；移动零改动，行为由全量场景回归守护。）
 #include "common.h"
+#include "../absorb.h"
 #include "use_window.h"
 #include "../add05_rules.h"
 
@@ -20,16 +21,14 @@ namespace {
 //
 //   判据速查（`PinkDamageResolved`）：
 //     `final > 0`                    → 真的受到粉伤了
-//     `final <= 0 && absorbed == 0`  → 被免疫/抗性/免减挡下（**免疫型**）
-//     `absorbed > 0`                 → 护罩参与了；`final <= 0` 即"护罩吃光 → 没受到"
+//     只有免疫时点拦截才满足免疫型。未受到型还包括减至零及护罩吸收全部。
 //     `raw`                          → 本段原始量（转真按它转）
 // ══════════════════════════════════════════════════════════════════════════
 
 // ── 库坦「残戮砍杀」36575 / effect 1737 ──
 // 原文：「附加自身已损失PP值总和x{0}的固定伤害，**对手免疫固定伤害时额外附加等量的真实伤害**」
 //   Args = [owner, target, {0}=系数]。
-// ★ **免疫型**粉转真：判据是 `final <= 0 && absorbed == 0`（被免粉/抗性/免减削到 0）。
-//   护罩吃光**不算**——那是"吸收"，不是"免疫"（`absorbed > 0` 即排除）。
+// 1737 查实际免疫。护罩全吸收、全量减伤不触发。
 EffectResult effect_1737_pp_fixed_with_true(BattleContext* ctx, const EffectArgs& args) {
     if (!ctx || !args.int_args || args.int_count < 3) {
         return EffectResult::kOk;
@@ -53,25 +52,14 @@ EffectResult effect_1737_pp_fixed_with_true(BattleContext* ctx, const EffectArgs
         return EffectResult::kOk;   // 满 PP → 附加 0 点，不必发这一段
     }
     const int amount = lost_pp * coef;
-    if (g_core && g_core->deal_pink_damage) {
-        g_core->deal_pink_damage(ctx, target, amount, DamageKind::FIXED, owner);
-    }
-    // ★ 转真判定：读**刚才那一段**的即时结算结果
-    const PinkDamageResolved& r = ctx->resolvedPink;
-    if (r.target == target && r.final <= 0 && r.absorbed == 0
-        && g_core && g_core->deal_true_damage) {
-        g_core->deal_true_damage(ctx, target, r.raw, owner);   // 等量真伤
-    }
+    const auto r = absorb_hp::take(ctx, owner, target, amount, DamageKind::FIXED, 0);
+    if (r.immune && g_core && g_core->deal_true_damage)
+        g_core->deal_true_damage(ctx, target, r.raw, owner);
     return EffectResult::kOk;
 }
 
-// ── 启灵元神「神之束缚」27020 / effect 1531 ──
-// 原文：「{0}回合内每回合使用技能附加{1}{2}」＋技能描述「…开始慢慢附加固定伤害了，
-//        **若对手免疫则会额外承受真实伤害的神罚**」
-//   Args = [owner, target, {0}=回合数, {1}=数值, {2}=伤害档（0=固定伤害）]。
-// ★ 逐回合触发：注册一条**回合类效果**到"每回合使用技能"时点（先/后出手各一格，
-//   同一位玩家当回合只会在其中一格出手 → 只触发一次，见 FSM 的 first/second_mover 分派）。
-// 27020 沿用免疫型判据。27437 写的是“未受到”，护罩吸收全部固伤也算。
+// SeerAPI 1531 的结构化技能行优先于简介。27020、27437、27549、28360
+// 均写为未受到固伤。29188 的第二种参数属于直接真伤。
 constexpr int kShenshenFixedTicks = 1531;
 
 EffectResult effect_1531_tick(BattleContext* ctx, const EffectArgs& args) {
@@ -89,14 +77,11 @@ EffectResult effect_1531_tick(BattleContext* ctx, const EffectArgs& args) {
         g_core->deal_true_damage(ctx,target,max_hp_of(ctx,owner)*amount/100,owner);
         return EffectResult::kOk;
     }
-    if (!g_core || !g_core->deal_pink_damage) return EffectResult::kOk;
-    g_core->deal_pink_damage(ctx, target, amount, DamageKind::FIXED, owner);
-    const PinkDamageResolved& r = ctx->resolvedPink;
+    const auto r = absorb_hp::take(ctx, owner, target, amount, DamageKind::FIXED, 0);
     const int move = args.int_count >= 5 ? args.int_args[4] : 0;
-    const bool fallback = move == 27437 || (move == 27020 && r.absorbed == 0);
-    if (fallback && r.target == target && r.final <= 0 && g_core->deal_true_damage) {
+    const bool fallback = move == 27020 || move == 27437 || move == 27549 || move == 28360;
+    if (fallback && r.unreceived && g_core && g_core->deal_true_damage)
         g_core->deal_true_damage(ctx, target, r.raw, owner);
-    }
     return EffectResult::kOk;
 }
 

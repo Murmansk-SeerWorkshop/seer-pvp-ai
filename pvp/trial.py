@@ -8,7 +8,8 @@ from .state import CURRENT_RULES
 
 def source_versions():
     # Trial data schema. The resolver version is stored in setup.rules_version.
-    return {**terms.source_versions(), **terms.trial_table()['resource_hash'], 'trial_rules': 1}
+    return {**terms.source_versions(), **terms.trial_table()['resource_hash'], 'trial_rules': 1,
+            'supplement': terms.supplement()['resource_hash'].copy()}
 
 
 def _preset(entries, advanced):

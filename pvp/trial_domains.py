@@ -228,6 +228,11 @@ def hit(b, c, eid, a):
 
 
 def opponent_use(b, u, v, sid, eid, a, c):
+    if eid == 2239:
+        # Unlike 28896, 29552 has no accompanying soul to cancel the charge.
+        if c.move.attack and '火' in c.move.element:
+            return bool(u.charges.pop('孢子守护', 0))
+        return False
     if c.move.attack and c.move.power < u.value('弱攻判定'):
         c.invalid = True
         return True

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // K424 · 效果 1141「1回合做{0}~{1}次攻击，每次攻击{2}%令对手{3}，
 // 攻击低于{4}次则每次攻击{5}%令对手{6}」——连击逐段异常 + 低击数概率补偿分支
@@ -80,8 +81,7 @@
 //   概率 ∈[0,100]、异常码 is_valid_abnormal_status_id。**阈值不守卫**——
 //   "在位即消费"：thr<=0 时 (N<0) 恒假 → 恒走第一支，即文案的退化语义本体
 //   （K314/K340 pct 关闸档教训：>0 守卫会改写显式数据的可观察语义）。
-// - 双段概率独立申报：两支都是"每次攻击掷一次"，由 apply_anomaly_checked
-//   按次申报（无 100% 载体；0<ch<100 每段恰耗一抽——场景钉种子可复核）。
+// - 资料答疑 49。概率未过可在下一段继续。首次触发后即使被次免或抗性挡住也不再判定。
 //
 // ══ 审计槽（无随机精确断言口径，K422 917 / J334 410 同式）══
 // 键段 = 1,011,410,000（10^9 + 1141×10^4）+ owner×16 + slot（新增前已跑
@@ -178,9 +178,10 @@ EffectResult effect_1141_combo_perhit_anomaly(BattleContext* ctx, const EffectAr
         return EffectResult::kOk;
     }
     // 逐段钩子：红伤落地后按 N 循环调用（battleFsm.cpp:917-928），用后即焚。
-    // 每段恰好申报一次：N<thr → (概率2,异常码2)；否则 (概率1,异常码1)。
+    // 首次触发前按本招总段数选择概率，N<thr → (概率2,异常码2)；否则 (概率1,异常码1)。
     ctx->ws.combo_hit_hook[owner] = [owner, chance1, anomaly1, threshold, chance2,
-                                     anomaly2](BattleContext* c, int) {
+                                     anomaly2, triggered = false](BattleContext* c, int) mutable {
+        if (triggered) return;
         const int defender = c->resolvedDamage.defenderId;
         if (defender < 0 || defender > 1) {
             return;
@@ -198,6 +199,7 @@ EffectResult effect_1141_combo_perhit_anomaly(BattleContext* ctx, const EffectAr
         const ApplyAnomalyResult r = g_core->apply_anomaly_checked(
             c, defender, anomaly, random_anomaly_duration(), owner, chance,
             ChanceSource::Skill);
+        triggered = r != ApplyAnomalyResult::ROLL_FAILED;
         set_storage_int_local(c, key1141(owner, 9), static_cast<int>(r));
         if (r == ApplyAnomalyResult::TARGET_IMMUNE) {
             set_storage_int_local(c, key1141(owner, 12),

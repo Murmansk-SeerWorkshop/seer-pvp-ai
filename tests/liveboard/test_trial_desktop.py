@@ -139,7 +139,7 @@ class TrialDesktop(unittest.TestCase):
         self.assertNotIn('experimental', cfg.settings())
         self.assertTrue(all(q.count() == 25 for team in cfg.rows for q in team))
         cfg.mode.setCurrentIndex(cfg.mode.findData(True))
-        self.assertTrue(all(q.count() == 242 for team in cfg.rows for q in team))
+        self.assertTrue(all(q.count() == 243 for team in cfg.rows for q in team))
         self.assertGreater(cfg.rows[0][1].findData(4646), 0)
         q = cfg.rows[0][1]
         for search, count in (('艾欧丽娅', 3), ('3437', 2)):
@@ -247,8 +247,10 @@ class TrialDesktop(unittest.TestCase):
         game = self.dialog(ui.Arena)
         cfg = self.dialog(ui.Formation, game.match.setup, game)
         self.assertTrue(cfg.mode.currentData())
-        self.assertEqual(len(cfg.pool), 241)
-        self.assertIn('241', cfg.count.text())
+        self.assertEqual(len(cfg.pool), 242)
+        self.assertIn('242', cfg.count.text())
+        cfg.search.setText('神流')
+        self.assertGreaterEqual(cfg.rows[0][0].findData(4982), 0)
         cfg.search.setText('咤克斯')
         q = cfg.rows[0][0]
         self.assertTrue(all(q.findData(uid) >= 0 for uid in (3665, 4762)))
@@ -296,7 +298,7 @@ class TrialDesktop(unittest.TestCase):
     def test_all_trial_loadout_editors_round_trip_each_available_soul(self):
         ui = self.ui
         rows = ui.data(experimental=True)
-        self.assertEqual(len(rows), 241)
+        self.assertEqual(len(rows), 242)
         for uid in rows:
             editor = ui.Loadout(uid, None, experimental=True)
             try:
@@ -317,7 +319,7 @@ class TrialDesktop(unittest.TestCase):
         ui = self.ui
         game = self.dialog(ui.Arena)
         self.assertFalse(game.trial_banner.isHidden())
-        self.assertIn('241', game.windowTitle())
+        self.assertIn('242', game.windowTitle())
         game.rebuild(left=[3437], right=[4364], experimental=True, seed=2)
         self.assertFalse(game.trial_banner.isHidden())
         self.assertIn('试验', game.windowTitle())

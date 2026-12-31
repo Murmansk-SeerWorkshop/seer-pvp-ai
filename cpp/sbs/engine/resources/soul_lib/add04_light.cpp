@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 
 #include "common.h"
 #include "../add04_display.h"
@@ -13,10 +14,7 @@ EffectResult enter(BattleContext* c,const EffectArgs& a){
     auto watch=[&](EventType e,auto fn){
         c->event_center_.register_watcher(e,s,c->roundCount,0,false,fn,WatcherScope::ON_STAGE,c->watcher_valid_id[s]);
     };
-    // 灵神篇 S1：新一招未造成有效红伤（属性、打盔等）时记录归零。
-    watch(EventType::EVENT_SKILL_USED,[s](BattleContext* b,const BattleEvent& e){
-        if(e.actor==1-s)b->getPet(s).soulmark_storage[received]=0;
-    });
+    // Official fixes 007 / 048: only a positive attack replaces this memory.
     watch(EventType::EVENT_TAKE_DAMAGE,[s](BattleContext* b,const BattleEvent& e){
         if(e.target!=s || e.damage_kind!=int(DamageKind::NORMAL))return;
         // 922 记实际受击的红伤。致死一击的扣血事件封顶于剩余体力，
@@ -24,7 +22,8 @@ EffectResult enter(BattleContext* c,const EffectArgs& a){
         const auto& h=b->last_landed_hit[s][b->on_stage[s]];
         const bool lethal=e.lethal_damage && h.valid && h.round==b->roundCount &&
             h.actor==e.actor && h.kind==e.damage_kind && h.state==e.state;
-        b->getPet(s).soulmark_storage[received]=lethal?h.amount:e.amount;
+        const int received_hit = lethal ? h.amount : e.amount;
+        if (received_hit > 0) b->getPet(s).soulmark_storage[received] = received_hit;
     });
     // S2-1、S3：先手受致死时在死亡成立前重生，否则会跳过本轮反打。
     DeathInterceptor rebirth;

@@ -8,7 +8,7 @@ from pvp.draft import DraftState, SEASON, parse_ids, recommend
 
 
 def render(state, result, pool):
-    label = '241 只试验池' if state.experimental else '标准 24'
+    label = '242 只试验池' if state.experimental else '标准 24'
     team = '、'.join(f"{pool[i]['name']}({i})" for i in result.team) or '空'
     lines = [f'{label} · 离线 BP 建议 · 排序分不代表胜率',
              f'参考阵容 {len(result.team)}/{state.team_size}  {team}']
@@ -36,7 +36,7 @@ def main(argv=None):
     parser.add_argument('--revealed', help='对方展示的候选，省略仅列全池禁用关注榜')
     parser.add_argument('--team-size', type=int, default=6, help='每方人数 1 至 6，默认 6')
     parser.add_argument('--limit', type=int, default=5, help='各榜显示条数，默认 5，补齐步骤单列')
-    parser.add_argument('--experimental', action='store_true', help='显式启用241 只试验池')
+    parser.add_argument('--experimental', action='store_true', help='显式启用242 只试验池')
     parser.add_argument('--allow-mirror', action='store_true', help='允许双方同名，仍遵守全局已禁')
     parser.add_argument('--season', help=f'选用赛季快照 {SEASON}，默认不应用分组上限')
     mode = parser.add_mutually_exclusive_group()
@@ -46,7 +46,7 @@ def main(argv=None):
     try:
         pool = catalog.data(experimental=args.experimental)
         if args.list:
-            print('241 只试验池' if args.experimental else '标准 24')
+            print('242 只试验池' if args.experimental else '标准 24')
             print('编号  名称  系别  赛季总榜出场名次  禁用名次')
             for uid, pet in pool.items():
                 ranks = pet['ranks']['season']

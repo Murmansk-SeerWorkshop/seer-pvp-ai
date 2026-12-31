@@ -603,10 +603,11 @@ def selected(b, u, v, choice, enemy_choice):
         u.temp['轮回快照'] = (u.entries, v.slot, v.entries, u.hp, u.pp.copy(), u.stages.copy())
 
 
-def before_hp_loss(b, u, v, kind, amount, c):
+def before_hp_loss(b, u, v, kind, amount, c, *, declared=False):
     # 363/366. This must run on post-shield damage, never on a projected raw
     # attack. A second lethal packet in the same turn retains the same floor.
-    if (u.soul != 753 or not u.hp or amount < u.hp or kind not in ('攻击', '固定', '百分比', '属性', '真实')
+    if (u.soul != 753 or not u.hp or (not declared and amount < u.hp)
+            or kind not in ('攻击', '固定', '百分比', '属性', '真实')
             or u is not b.front(u.side) or v is not b.enemy(u)
             or (c is not None and not b._current_attack(c, v, u))):
         return
@@ -614,6 +615,8 @@ def before_hp_loss(b, u, v, kind, amount, c):
     if not snapshot or snapshot[0] != u.entries:
         return
     if not u.temp['轮回保留']:
+        if b.rules_version >= 15 and not b.in_action_window(v):
+            return
         used = (u.temp.get('轮回对手出招') == u.entries
                 or (snapshot[1:3] == (v.slot, v.entries) and (v.temp['使用技能'] or c is not None)))
         if u.memory['轮回已用'] or not used:

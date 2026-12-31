@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <utils/sbs_rand.h>
 #include "add09_carrier.h"
@@ -1125,8 +1126,8 @@ EffectResult effect_1674_tick(BattleContext* ctx, const EffectArgs& args) {
     }
     const auto taken = absorb_hp::take(ctx, owner, opp, max_hp_of(ctx, opp) / denom,
                                        DamageKind::PERCENT_VALUE);
-    if (taken.immune && ctx->getPet(opp).hp > 0) {
-        g_core->deal_true_damage(ctx, opp, true_amount, owner);   // 对手免疫百分比伤害；护罩吃完不算
+    if (taken.unreceived && ctx->getPet(opp).hp > 0) {
+        g_core->deal_true_damage(ctx, opp, true_amount, owner);   // 1674 包括护罩全吸收
     }
     return EffectResult::kOk;
 }

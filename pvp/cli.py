@@ -148,9 +148,9 @@ def main(argv=None):
     mode.add_argument('--choose', action='store_true', help='先输入双方阵容，再手动选招')
     pool = parser.add_mutually_exclusive_group()
     pool.add_argument('--experimental', action='store_true',
-                      help='使用 241 只试验池及独立回放格式，读取试验配置和回放时须指定')
+                      help='使用 242 只试验池及独立回放格式，读取试验配置和回放时须指定')
     pool.add_argument('--standard', action='store_true', help='限定原 24 只标准精灵')
-    parser.epilog = '查表和新对战默认可选 241 只。只有标准精灵时沿用标准格式。'
+    parser.epilog = '查表和新对战默认可选 242 只。只有标准精灵时沿用标准格式。'
     parser.add_argument('--left', help='我方精灵名或编号，逗号分隔，第一位首发')
     parser.add_argument('--right', help='对方精灵名或编号，逗号分隔')
     parser.add_argument('--seed', type=int, help='随机种子，默认 1')
@@ -165,7 +165,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         full_pool = not args.standard
-        notice = '【241 只试验版】未实现的技能效果和魂印会跳过。试验回放请用 --experimental 读取。'
+        notice = '【242 只试验版】未实现的技能效果和魂印会跳过。试验回放请用 --experimental 读取。'
         if args.experimental and (args.audit or args.examples is not None):
             parser.error('试验版不能用于实战核对或录像评测，请移除 --experimental。')
         if args.experimental or (full_pool and (args.list or args.skills)):

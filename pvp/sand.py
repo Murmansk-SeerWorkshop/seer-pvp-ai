@@ -33,11 +33,31 @@ def start(b,u):
             b.cleanse(u)
 
 
+def _stronger(src, u, factor, move_id=None):
+    # Reference 127 and replies 38-40. The transformed fifth counts as
+    # an attack for this comparison only while that fifth is being used.
+    if src.uid in (4677, 4706):
+        return move_id not in (28810, 28886) and factor > 0
+    return factor > (fifth_factor(src, u) or 0)
+
+
+def attribute_cap(u, src, amount, factor):
+    """2079 limits direct skill damage. Recover after this packet lands."""
+    if u.soul != 2079 or not u.temp['沙限']:
+        return amount, 0
+    tighter = _stronger(src, u, factor)
+    limit = u.maxhp // (4 if tighter else 2)
+    return min(amount, limit), u.maxhp // 2 if tighter and amount > limit else 0
+
+
 def cap(b,u,src,amount,cast):
     if not u.temp['沙限']:
         return amount
-    threshold = fifth_factor(src,u) if u.soul == 2079 and cast else None
-    tighter = threshold is not None and cast.factor > threshold
+    if b.rules_version >= 15 and u.soul == 2079 and cast:
+        tighter = _stronger(src, u, cast.factor, cast.id)
+    else:
+        threshold = fifth_factor(src,u) if u.soul == 2079 and cast else None
+        tighter = threshold is not None and cast.factor > threshold
     divisor = _CAP_DIVISOR if u.soul == 1578 else (4 if tighter else 2)
     limit = u.maxhp//divisor
     if tighter and amount > limit:
@@ -160,11 +180,11 @@ def hit(b,c):
             if v.status:
                 b.drain(u,v,amount,'固定')
             else:
-                n = min(amount,v.hp)
-                b.set_hp(v, v.hp-n, '汲取', src=u)
+                n = b.siphon_hp(u, v, amount)
                 b.heal(u,n,skill=False)
                 b.note(u,f'汲取 {n} 点体力')
-                b.blessing(v)
+                if b.rules_version < 15:
+                    b.blessing(v)
     elif sid in (35793,38348):
         if sid == 35793:
             u.charges['黯天之尘'] = params(35793, 1787)[0]

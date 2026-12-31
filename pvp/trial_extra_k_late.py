@@ -45,14 +45,16 @@ def verdict(b, c, eid, args, ko):
 
 
 def _bench_drain(b, u, v, step, amount, cap):
-    # Same EID as 38485 in armor.hit: 汲取 is a direct HP deduction.
+    # Same EID as 38485 in armor.hit. Recover only the amount taken.
     total = b.party[u.side].get('场下受伤', 0)
     taken = min(total//step*amount, v.maxhp*cap//100, v.hp)
     if not taken:
         return False
-    b.set_hp(v, v.hp-taken, '扣除体力', src=u)
-    if not v.hp:
+    taken = b.siphon_hp(u, v, taken, legacy_kind='扣除体力')
+    if b.rules_version < 15 and not v.hp:
         b.blessing(v)
+    if not taken:
+        return False
     _heal_bench(b, u, taken)
     return True
 

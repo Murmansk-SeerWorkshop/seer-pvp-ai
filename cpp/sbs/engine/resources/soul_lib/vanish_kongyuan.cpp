@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 消逝族（空元行者 2175：空元之录 / 空元之渎 / 空元卪）
 //
@@ -401,23 +402,19 @@ EffectResult soulmark_2175_arm(BattleContext* ctx, const EffectArgs& args) {
         ic.source_effect_id = kKongYuanMarkId;
         ic.owner = owner;
         ic.sees_hp_consume = false;   // 残留体力免死（低级档）：消耗体力类死亡穿它
-        ic.fn = [owner](BattleContext* c, int side, int slot, int, DefeatCause cause) -> bool {
+        auto protect = [owner](BattleContext* c, int side, int slot, int, DefeatCause cause) -> bool {
             if (!c || side != owner) {
                 return false;
             }
-            // ⚠️ 只救空元行者本人——此刻她 hp 已 <=0（defeat_pet 的准入条件），
-            //    不能用 find_pet_with_soulmark（hp>0 过滤）识别，直接比对魂印 id。
-            if (c->seerRobot[side].elfPets[slot].soulMark.id != kKongYuanMarkId) {
-                return false;
-            }
-            // ⚠️ 同一原因：这里**必须**用 `_at(side, slot)` 拿状态——`kongyuan_state` 带 hp>0
-            //    过滤，此刻会返回 nullptr。slot 就是宿主自己的槽位。
+            // 真正濒死时 hp 为 0，视为致死时仍可有余血，两种都按原槽位读取。
+            auto& host = c->seerRobot[side].elfPets[slot];
+            if (host.soulMark.id != kKongYuanMarkId) return false;
             KongYuanState& st = kongyuan_state_at(c, side, slot);
             if (st.first_death_used) {
                 if (st.protected_round != c->roundCount || cause != DefeatCause::DAMAGE ||
                     c->on_stage[owner] != slot || c->currentState > State::BATTLE_SECOND_MOVER_DEATH)
                     return false;
-                c->getPet(owner).hp = 1;
+                if (host.hp == 0) host.hp = 1;
                 return true;
             }
             st.protected_round = c->roundCount;
@@ -434,10 +431,17 @@ EffectResult soulmark_2175_arm(BattleContext* ctx, const EffectArgs& args) {
                                   /*anomaly_mask=*/0, /*duration_rounds=*/1,
                                   /*source_id=*/kKongYuanMarkId * 10 + 3);
             }
-            c->seerRobot[side].elfPets[slot].hp = 1;   // 当回合保留1点体力（拦下契约：写回 >0）
+            if (host.hp == 0) host.hp = 1;
             return true;
         };
+        ic.fn = protect;
         g_core->register_death_interceptor(ctx, ic);
+        ctx->event_center_.register_watcher(
+            EventType::EVENT_LETHAL_DAMAGE_TAKEN, owner, ctx->roundCount, 0, false,
+            [owner, protect](BattleContext* c, const BattleEvent& e) {
+                if (e.target == owner && e.actor == 1 - owner && e.amount > 0 && c->getPet(owner).hp > 0)
+                    protect(c, owner, c->on_stage[owner], e.actor, DefeatCause::DAMAGE);
+            }, WatcherScope::ON_STAGE, ctx->watcher_valid_id[owner], kKongYuanMarkId);
     }
 
     // ── 之铭⑶ 的进出场语义（每次进出场都重算，幂等）──

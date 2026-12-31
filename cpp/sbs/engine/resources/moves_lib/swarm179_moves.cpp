@@ -1,5 +1,7 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // 1810、2032 涡锋，2170、2172、2174、2160、1866 西叶。参数取 effect_info。
 #include "common.h"
+#include "../absorb.h"
 #include "../add08_common.h"
 
 namespace {
@@ -58,10 +60,8 @@ EffectResult emptySlots(BattleContext* ctx,const EffectArgs& a){
         if(sk.id>0&&sk.pp==0)++n;
     if(!n)return ok;
     int amount=n*a.int_args[2];
-    g_core->drain_hp_amount(ctx,s,1-s,amount);
-    // 与 1668 相同，护罩吸收不属于免疫。
-    const auto& r=ctx->resolvedPink;
-    if(r.target==1-s && r.final<=0 && r.absorbed==0)g_core->deal_true_damage(ctx,1-s,amount,s);
+    const auto taken=absorb_hp::take(ctx,s,1-s,amount,DamageKind::FIXED);
+    if(taken.unreceived)g_core->deal_true_damage(ctx,1-s,amount,s);
     return ok;
 }
 EffectResult fallen(BattleContext* ctx,const EffectArgs& a){

@@ -413,6 +413,18 @@ def hit(b, c):
         basic.hit(b, c)
 
 
+def recover_before_defeat(b, c):
+    u, v = c.user, c.target
+    if u.trial_only:
+        trial_effects.recover_before_defeat(b, c)
+    elif u.uid == 4946 and u.value('雷怒'):
+        # 927. At zero the low-health check is true. Only actual recovery
+        # becomes damage, even when healing was prevented or reduced.
+        gained = b._recover(u, u.maxhp // thunder.HEAL_DIVISOR, skill=True, lethal=True)
+        if gained:
+            b.damage(u, v, gained, '百分比')
+
+
 def move_hook(b, phase, c, *args):
     """Call an optional power, used or verdict hook for the move owner."""
     u = c.user

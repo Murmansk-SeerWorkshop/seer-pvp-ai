@@ -264,8 +264,6 @@ class Match:
         setup = data['setup'].copy()
         check_setup(setup, experimental=experimental)
         legacy = data['format'] == LEGACY
-        if trial or 'seerapi' in data:
-            verify(data.get('seerapi'), _versions(experimental), 'SeerAPI 数据版本', 'seerapi')
         # Saves without explicit modes predate the client-help defaults.
         if not trial:
             setup.setdefault('tie_break', 'host')
@@ -279,20 +277,28 @@ class Match:
         opening = data.get('opening')
         size = None
         if trial and isinstance(opening, list) and opening:
-            for n in (120, 165, 242):
+            for n in (120, 165, 241, 242):
                 if opening[0] == trial_notice(n):
                     size = n
                     break
+        if trial or 'seerapi' in data:
+            versions = _versions(experimental)
+            if size is not None and isinstance(data.get('seerapi'), dict) and 'supplement' not in data['seerapi']:
+                versions.pop('supplement')
+            verify(data.get('seerapi'), versions, 'SeerAPI 数据版本', 'seerapi')
         if size in (165, 242):
             _restore_lineups(setup)
         m = cls(**setup)
-        if size in (120, 165):
-            from .terms import expansion
-            extra = expansion()
-            newer = set(map(int, extra['pets'])) if size == 120 else set(extra['added'])
-            if any(u.uid in newer for team in m.battle.teams for u in team):
-                raise ValueError(f'旧 {size} 只试验回放包含扩展精灵。')
         if size is not None:
+            from .terms import expansion, supplement
+            newer = set(map(int, supplement()['pets']))
+            if size == 120:
+                newer.update(map(int, expansion()['pets']))
+            elif size == 165:
+                newer.update(expansion()['added'])
+            if (any(u.uid in newer for team in m.battle.teams for u in team)
+                    or any(uid in newer for team in m.battle.standby for uid in team)):
+                raise ValueError(f'旧 {size} 只试验回放包含扩展精灵。')
             opening = [m.battle.opening[0], *opening[1:]]
         verify(opening, m.battle.opening, '初始状态', 'opening')
         if not legacy:

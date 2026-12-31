@@ -60,9 +60,9 @@ class Roster {
 public:
     explicit Roster(const fs::path& path) {
         std::ifstream input(path, std::ios::binary);
-        const auto rows = Json::parse(pinned_input(input, 139996,
-            "e843ab70ce556ebe3ff1b1f467c7a3d2a866944e90823adcca54c86869409b67"));
-        require(rows.is_array() && rows.size() == 241, "unexpected catalog");
+        const auto rows = Json::parse(pinned_input(input, 140688,
+            "34333cf32c5a6470a42d0f8d4983a4be5a85805ad1da1654376ceabcd41a1c8f"));
+        require(rows.is_array() && rows.size() == 242, "unexpected catalog");
         const Registries plugins;
         for (const auto& row : rows) {
             const int id = row.at("id").get<int>();

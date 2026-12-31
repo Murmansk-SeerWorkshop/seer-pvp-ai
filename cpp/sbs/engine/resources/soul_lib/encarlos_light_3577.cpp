@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 光之惩戒·英卡洛斯 3577（光螳螂）—— 魂印 1164 完整版
 //
@@ -331,23 +332,25 @@ EffectResult encarlos_1164_arm(BattleContext* ctx, const EffectArgs& args) {
 
     // effect_des 102、英卡洛斯篇 S4：致死当下就保留 1 点，同回合后续伤害也保留。
     // 首次触发的回合随本体保存，独立于战阶末清掉的解控标记。体力消耗不走伤害事件。
-    auto bless = [owner](BattleContext* c, int side, int slot) {
+    auto bless = [owner](BattleContext* c, int side, int slot, bool declared = false) {
         if (!c || side != owner || c->is_death_registered(side, slot)) return false;
         auto& pet = c->seerRobot[side].elfPets[slot];
-        if (pet.soulMark.id != kMarkId || pet.hp > 0) return false;
+        if (pet.soulMark.id != kMarkId || (pet.hp > 0 && !declared)) return false;
         auto [it, first] = pet.soulmark_storage.try_emplace(kBlessUsedKey, c->roundCount);
         if (first) c->plugin_storage[kCureRoundKey + owner] = c->roundCount;
         if (any_int_or(it->second, -1) != c->roundCount) return false;
-        pet.hp = 1;
+        if (pet.hp == 0) pet.hp = 1;
         return true;
     };
-    ctx->event_center_.register_watcher(
-        EventType::EVENT_TAKE_DAMAGE, owner, ctx->roundCount, 0, false,
-        [owner, bless](BattleContext* c, const BattleEvent& ev) {
-            if (ev.target == owner && ev.amount > 0 &&
-                (ev.slot < 0 || ev.slot == c->on_stage[owner]))
-                bless(c, owner, c->on_stage[owner]);
-        }, WatcherScope::TEAM);
+    for (auto type : {EventType::EVENT_TAKE_DAMAGE, EventType::EVENT_LETHAL_DAMAGE_TAKEN}) {
+        ctx->event_center_.register_watcher(
+            type, owner, ctx->roundCount, 0, false,
+            [owner, bless](BattleContext* c, const BattleEvent& ev) {
+                if (ev.target == owner && ev.amount > 0 &&
+                    (ev.slot < 0 || ev.slot == c->on_stage[owner]))
+                    bless(c, owner, c->on_stage[owner], ev.type == EventType::EVENT_LETHAL_DAMAGE_TAKEN);
+            }, WatcherScope::TEAM);
+    }
     if (g_core && g_core->register_death_interceptor) {
         DeathInterceptor ic;
         ic.source_effect_id = kMarkId;

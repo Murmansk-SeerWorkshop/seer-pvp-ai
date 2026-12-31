@@ -298,19 +298,23 @@ class CrossGroupEffects(unittest.TestCase):
         self.assertEqual(b.winner, 0)
 
     def test_positive_heal_credit_and_subsequent_parasite_loss_are_separate(self):
-        for audit in (False, True):
-            b = Battle([dict(uid=3516, panel={'hp': 2000})], [dict(uid=3389, panel={'hp': 2000})],
-                       experimental=True, audit=audit)
-            u, v = b.front(0), b.front(1)
-            v.memory['留魂之蛊'] = 2
-            for p in (u, v):
-                b.set_hp(p, 1600, '消耗')
-            self.assertEqual(b.heal(v, 100), 100)
-            self.assertEqual((v.hp, u.hp), (1620, 1680))
-            self.assertEqual(b.heal(v, 100), 100)
-            self.assertEqual((v.hp, u.hp), (1720, 1680))
-            if audit:
-                self.assertFalse(any(x['residual'] for x in b.ledger.report(b)['net']))
+        for version, first in ((14, (1620, 1680)), (15, (1660, 1640))):
+            for audit in (False, True):
+                b = Battle([dict(uid=3516, panel={'hp': 2000})], [dict(uid=3389, panel={'hp': 2000})],
+                           experimental=True, audit=audit, rules_version=version)
+                u, v = b.front(0), b.front(1)
+                v.memory['留魂之蛊'] = 2
+                for p in (u, v):
+                    b.set_hp(p, 1600, '消耗')
+                self.assertEqual(b.heal(v, 100), 100)
+                self.assertEqual((v.hp, u.hp), first)
+                self.assertEqual(b.heal(v, 100), 100)
+                self.assertEqual((v.hp, u.hp), (1720, 1680))
+                if audit:
+                    report = b.ledger.report(b)
+                    self.assertFalse(any(x['residual'] for x in report['net']))
+                    drains = [(e['kind'], e['loss']) for e in report['events'] if e.get('kind') in ('真实', '汲取')]
+                    self.assertEqual(drains, [('汲取', 80)] if version == 14 else [('真实', 40)] * 2)
 
     def test_emperor_bench_priority_and_last_enemy_action_healing(self):
         b, u, _ = pair(3389, allies=(3550,))

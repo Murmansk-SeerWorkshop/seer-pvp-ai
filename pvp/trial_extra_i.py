@@ -230,9 +230,11 @@ def incoming_damage(b, u, v, sid, eid, args, kind, amount, c):
     if eid == 1784 and not c.crit and attack_charge(u, v, key(sid, eid), c):
         return 0
     if eid == 1011 and active(b, u, sid, eid) and b.chance(args[1]/100):
-        # Direct HP deduction follows the 692 revival path.
-        b.set_hp(v, v.hp-amount, '直接扣除', src=u, reason='免疫攻击伤害')
-        b.blessing(v)
+        if b.rules_version >= 15:
+            b.damage(u, v, amount, '真实', reason='免疫攻击伤害')
+        else:
+            b.set_hp(v, v.hp-amount, '直接扣除', src=u, reason='免疫攻击伤害')
+            b.blessing(v)
         return 0
     return amount
 

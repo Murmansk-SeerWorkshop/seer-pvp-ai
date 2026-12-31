@@ -69,7 +69,7 @@ class DraftPanel(QWidget):
         top.addWidget(hint, 1)
         self.pool = QComboBox()
         self.pool.addItem('标准池 · 24 只', False)
-        self.pool.addItem('试验池 · 241 只', True)
+        self.pool.addItem('试验池 · 242 只', True)
         self.pool.setToolTip('两个池分别保留输入的名单')
         top.addWidget(self.pool)
 

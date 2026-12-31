@@ -652,6 +652,45 @@ class LateSoulTests(unittest.TestCase):
         attack()
         self.assertEqual((u.maxhp, v.hp), (1440, 200))
 
+    def test_2028_nonlethal_attack_waits_for_target_healing(self):
+        # 2026-11-20 and 11-21, entries 004/059. 101 HP alone is not a KO.
+        from dataclasses import replace
+        for version in (14, 15):
+            for adjacent in (True, False):
+                for side in (0, 1):
+                    with self.subTest(version=version, adjacent=adjacent, side=side):
+                        teams = [[dict(uid=4186, panel={'hp': 1200})],
+                                 [dict(uid=4000, panel={'hp': 1200}), 3056]]
+                        b = Battle(*(teams[::-1] if side else teams), experimental=True,
+                                   seed=44, rules_version=version, audit=True)
+                        u, v = b.front(side), b.front(1-side)
+                        if not adjacent:
+                            b.teams[v.side][1].hp = 0
+                        v.hp = 101
+                        sid = 38148
+                        u.skills[sid] = replace(u.skills[sid], power=1)
+                        c = b.execute(u, sid, True)
+                        self.assertTrue(1 < c.damage < 101)
+                        saved = version == 15 and adjacent
+                        self.assertEqual((u.maxhp, v.hp), (1200, 501 - c.damage) if saved else (1440, 0))
+                        self.assertEqual(bool(u.memory['玄源之㡣阵亡']), not saved)
+
+    def test_2028_dragon_uses_lethality_before_retention_after_shields(self):
+        # Both targets would finish at 1 HP, but only 404 is a nonlethal hit.
+        for version, cover, lost, expected_hp, consumed in (
+                (15, 0, 404, 1, False), (15, 1, 404, 0, True),
+                (14, 0, 404, 0, True), (15, 405, 0, 405, False)):
+            for audit in (True, False):
+                with self.subTest(rules=version, cover=cover, audit=audit):
+                    b = Battle([4186], [2724], experimental=True, audit=audit, rules_version=version)
+                    u, v = b.front(0), b.front(1)
+                    self.assertEqual(v.hp, 405)
+                    v.cover = cover
+                    self.assertEqual(b.damage(u, v, 405, '固定'), lost)
+                    self.assertEqual(v.hp, expected_hp)
+                    self.assertEqual(bool(u.memory['玄源之㡣阵亡']), consumed)
+                    self.assertEqual(u.maxhp, 646 if consumed else 539)
+
     def test_2028_xuan_before_survival_each_kind_requires_actual_loss(self):
         for kind in ('攻击', '固定', '百分比', '真实', '属性'):
             with self.subTest(kind=kind):

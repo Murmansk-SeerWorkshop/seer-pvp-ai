@@ -7,9 +7,20 @@ ROOT = Path(__file__).resolve().parents[1] / 'data/roster' / 'ranked120'
 
 
 @lru_cache(None)
-def expansion():
-    """The original ranked120 snapshot remains independently reproducible."""
-    return json.loads((ROOT.parent / 'expansion.json').read_text(encoding='utf8'))
+def supplement():
+    return json.loads((ROOT.parent / 'supplement.json').read_text(encoding='utf8'))
+
+
+@lru_cache(None)
+def expansion(*, original=False):
+    """Apply only disjoint additions. Both December snapshots can still be rebuilt."""
+    table = json.loads((ROOT.parent / 'expansion.json').read_text(encoding='utf8'))
+    if not original:
+        update = supplement()
+        for key in ('pets', 'skills', 'effects', 'souls', 'hidden', 'hints'):
+            _append(table[key], update[key], key)
+        _merge_tags(table, update)
+    return table
 
 
 def _append(target, extra, kind):
@@ -19,9 +30,9 @@ def _append(target, extra, kind):
 
 
 @lru_cache(None)
-def references():
+def references(*, original=False):
     refs = json.loads((ROOT / 'effect_refs.json').read_text(encoding='utf8'))
-    extra = expansion()
+    extra = expansion(original=original)
     if (any(extra['resource_hash'].get(k) != v for k, v in refs['resource_hash'].items())
             or extra['effects'].keys() != extra['skills'].keys()
             or extra['skills'].keys() & refs['conflicts'].keys()):
@@ -90,13 +101,17 @@ def trial_table(*, ranked_only=False):
         raise ValueError('扩展精灵池与双榜资料的 SeerAPI 版本不一致')
     for key in ('pets', 'skills', 'hints'):
         _append(table[key], extra[key], key)
+    _merge_tags(table, extra)
+    return table
+
+
+def _merge_tags(table, extra):
     tags = {eid: tag for tag, ids in table['effect_tags'].items() for eid in ids}
     for tag, ids in extra['effect_tags'].items():
         for eid in ids:
             if tags.setdefault(eid, tag) != tag:
                 raise ValueError(f'技能效果 {eid} 的触发标签与原表冲突')
         table['effect_tags'][tag] = sorted(set(table['effect_tags'][tag]).union(ids))
-    return table
 
 
 @lru_cache(None)

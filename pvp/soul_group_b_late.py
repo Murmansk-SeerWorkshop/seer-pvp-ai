@@ -424,7 +424,7 @@ def _has_loss_event():
 
 
 def dealt_damage(b, u, v, kind, loss, cast):
-    # 428. This event sees the actual remainder before survival or revival.
+    # 428. Nonlethal attack events in v15 arrive after defensive recovery.
     if (u.soul != 2028 or (u.uid, u.soul_eid) != MARKS[2028][:2]
             or b.rules_version < 5 or not b.experimental or not u.trial_only
             or u.memory['消逝'] or loss <= 0 or kind not in ('攻击', '固定', '百分比', '属性', '真实')):

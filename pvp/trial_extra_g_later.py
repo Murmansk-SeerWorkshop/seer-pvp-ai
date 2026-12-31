@@ -57,7 +57,10 @@ def hit(b, c, eid, args):
     if eid == 1668:
         # Skill 38389 has already equalized both sides' PP in the previous slot.
         amount = args[0] * sum(v.skills[s].pp - n for s, n in v.pp.items())
-        return bool(amount and (b.damage(u, v, amount, '固定') or b.damage(u, v, amount, '真实')))
+        if not amount:
+            return False
+        loss, unreceived = b.pink_result(u, v, amount, '固定')
+        return bool(loss or (unreceived and b.damage(u, v, amount, '真实')))
     if eid == 1689 and not c.crit:
         restored = b.pp(u, args[0])
         lost = b.pp(v, -args[1])
@@ -85,8 +88,9 @@ def hit(b, c, eid, args):
             b.drain(u, v, args[1], '固定')
         return bool(purged or healed)
     if eid == 1895:
-        if b.drain(u, v, args[0], '固定'):
-            return True
+        loss, unreceived = b.pink_result(u, v, args[0], '固定', drain=True)
+        if not unreceived:
+            return bool(loss)
         return inflict(b, u, v, status_name(args[2]), chance=args[1] / 100)
     if eid == 1978:
         # Follow 36614's same-EID fallback even on an empty or blocked clear.

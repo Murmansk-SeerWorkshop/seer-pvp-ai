@@ -11,14 +11,22 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from pvp import catalog, state, terms
 
-CATALOG = "e843ab70ce556ebe3ff1b1f467c7a3d2a866944e90823adcca54c86869409b67"
-LEARNSET = "ba6d41bd69fa8f22155e4bf632271d828bc37389ab879a3a1a198324bc25ce90"
+CATALOG = "34333cf32c5a6470a42d0f8d4983a4be5a85805ad1da1654376ceabcd41a1c8f"
+LEARNSET = "c30729fbd6a433363b9f0a946865efa0f5a5813796c7d3b128f47ee0621716c7"
+
+
+def native_roster():
+    pool = catalog.data(experimental=True)
+    supplemental = set(map(int, terms.supplement()["pets"]))
+    if supplemental != {4982} or not supplemental <= pool.keys():
+        raise ValueError("review supplemental species before changing the native roster")
+    return pool
 
 
 def defaults() -> bytes:
     effects = terms.references()["skills"]
     roster = []
-    for uid in sorted(catalog.data(experimental=True)):
+    for uid in sorted(native_roster()):
         unit = state.Unit(uid, 0, 0, experimental=True)
         # The C++ engine will run battle-start soul effects. Never apply them twice.
         panel = catalog.stats(uid, advanced=unit.advanced, experimental=True)
@@ -52,8 +60,17 @@ def records(root: Path, kind: str) -> dict[int, dict]:
 def learnset(root: Path) -> bytes:
     """Optional test inputs. This mapping never changes the referee's loadouts."""
     skills, marks = records(root, "skill"), records(root, "soulmark")
+    # The 4c7b35c4 checkout predates the new mark and all 17 skills.
+    # Use the pinned numeric SeerAPI rows. Diagnostic prose is optional.
+    extra = terms.supplement()
+    for sid, rows in extra["effects"].items():
+        skills[int(sid)] = {"skill_effect": [
+            {"effect": {"id": eid}, "args": args, "info": ""} for eid, args in rows
+        ]}
+    for icon, (eid, args) in extra["souls"].items():
+        marks[int(icon)] = {"effect": {"effect": {"id": eid}, "effect_args": args}, "desc": ""}
     result = []
-    for uid, pet in sorted(catalog.data(experimental=True).items()):
+    for uid, pet in sorted(native_roster().items()):
         moves, souls = [], []
         for skill in pet["skills"]:
             effects = skills[skill["id"]].get("skill_effect") or []
@@ -76,8 +93,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--seerapi", type=Path, help="export optional diagnostic inputs instead")
     args = parser.parse_args()
-    if state.CURRENT_RULES not in (13, 14) or len(catalog.data(experimental=True)) != 241:
-        raise SystemExit("expected Python rule 13 or 14 and the 241-species catalog")
+    if state.CURRENT_RULES not in (13, 14, 15) or len(native_roster()) != 242:
+        raise SystemExit("expected Python rule 13, 14 or 15 and the 242-species catalog")
     if args.seerapi:
         data, expected = learnset(args.seerapi.resolve(strict=True)), LEARNSET
     else:
@@ -88,4 +105,4 @@ if __name__ == "__main__":
         raise SystemExit("existing output differs, use a fresh build directory")
     if not args.output.exists():
         args.output.write_bytes(data)
-    print(f"241 roster entries, SHA-256 {expected}")
+    print(f"242 native roster entries, SHA-256 {expected}")

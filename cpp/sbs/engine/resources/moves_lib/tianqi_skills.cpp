@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 天启星魂 4677 技能组（星盘联动 + 星赐/星哲条件族）
 //
@@ -115,8 +116,8 @@ EffectResult effect_2209_dial_drain(BattleContext* ctx, const EffectArgs& args) 
         return EffectResult::kOk;
     }
     const int amount = per_dial * dial;
-    (void)absorb_hp::take(ctx, owner, 1 - owner, amount,
-                          returning ? DamageKind::TRUE_DMG : DamageKind::FIXED);
+    if (returning) absorb_hp::siphon(ctx, owner, 1 - owner, amount);
+    else absorb_hp::take(ctx, owner, 1 - owner, amount, DamageKind::FIXED);
     return EffectResult::kOk;
 }
 

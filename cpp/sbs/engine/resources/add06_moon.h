@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #pragma once
 // effect_des 573、574。月在阵营，镜在本体。
 namespace moon06 {
@@ -14,17 +15,20 @@ inline void tick(BattleContext *c, int s) {
     // 阵营的月给本方施加，不能算成对面柯尔霍德主动附加再反射回去。
     // DES 574、575，柯尔霍德 S6-1：按剩余月数授予，魇昧最多五轮。
     g_core->apply_anomaly(c, s, 44, std::min(n, 5), s);
-    uint64_t mask = 0;
-    for (int i = 0; i < kOfficialAbnormalStatusSlotCount; ++i)
-        if (!is_restriction_abnormal_status(static_cast<AbnormalStatusId>(i)))
-            mask |= 1ULL << i;
-    if (c->getPet(1 - s).soulMark.id == 2555)
-        c->grant_immunity(1 - s, ImmunityType::ANOMALY, coverage_all(), mask, 1, 574, true);
+    // 574 is a live prohibition in apply_anomaly, never a round-long immunity.
+    // Tick down only if this moon was present when the round started.
+    c->plugin_storage[2555744 + s] = c->roundCount + 1;
 }
 inline void give(BattleContext *c, int s, int n) {
     if (!n)
         return;
-    c->plugin_storage[2555740 + s] = left(c, s) + n;
+    // Count upcoming round starts. On refresh account for this round once,
+    // without expiring a mark that is being extended in the same operation.
+    int remaining = left(c, s);
+    auto& ticked = c->plugin_storage[2555744 + s];
+    if (n > 0 && any_int_or(ticked) == c->roundCount + 1) --remaining;
+    ticked = 0;
+    c->plugin_storage[2555740 + s] = std::clamp(remaining + n, 0, 5);
     if (n < 0 && !left(c, s)) {
         int state = 44;
         g_core->cure_anomalies(c, s, &state, 1);
@@ -46,7 +50,8 @@ inline void give(BattleContext *c, int s, int n) {
     auto end = State::BATTLE_ROUND_REDUCTION_ALL_ROUND_MINUS;
     Effect expire(574, 0, s, -1, EffectArgs(std::vector<int>{s}), [](BattleContext *w, const EffectArgs &a) {
         int side = a.int_args[0];
-        if (left(w, side) > 0) give(w, side, -1);
+        if (left(w, side) > 0 && any_int_or(w->plugin_storage[2555744 + side]) == w->roundCount + 1)
+            give(w, side, -1);
         return EffectResult::kOk;
     });
     auto timer = std::make_unique<ContinuousEffect>(expire, end, s, -1, c->roundCount);

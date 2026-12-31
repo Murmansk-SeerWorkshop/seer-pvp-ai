@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #include <effects/pink_damage_pipeline.h>
 
 #include <fsm/battleContext.h>
@@ -25,7 +26,10 @@ void PinkDamagePipeline::run(BattleContext* ctx, int actor, int target) {
                     continue;
                 }
                 if (e.fn) {
+                    const bool check = phase == PinkDamagePhase::IMMUNE && ctx->resolvedPink.final > 0;
                     e.fn(ctx, owner);
+                    if (check && ctx->resolvedPink.target == target && ctx->resolvedPink.final <= 0)
+                        ctx->resolvedPink.explicit_immunity = true;
                 }
             }
         }

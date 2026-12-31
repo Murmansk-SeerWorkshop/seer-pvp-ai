@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 
 //
@@ -49,9 +50,8 @@ EffectResult effect_1895_drain_fixed_then_anomaly(BattleContext* ctx, const Effe
     if (!g_core || !g_core->fixed_damage) {
         return EffectResult::kOk;
     }
-    const bool immune = absorb_hp::take(ctx, owner, target, amount, DamageKind::FIXED).immune;
-    // 兜底半：免疫固定伤害才申报（护罩吃完不算免疫）；pct 在位即消费（0/100 档原语内处理）。
-    if (immune && g_core->apply_anomaly_checked
+    const auto taken = absorb_hp::take(ctx, owner, target, amount, DamageKind::FIXED);
+    if (taken.unreceived && g_core->apply_anomaly_checked
         && roll_skill_percent(*ctx, 1895, 0, owner, target, pct)) {
         (void)g_core->apply_anomaly_checked(ctx, target, anomaly, random_anomaly_duration(),
                                             owner, /*chance=*/100, ChanceSource::Skill);

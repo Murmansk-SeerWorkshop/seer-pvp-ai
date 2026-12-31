@@ -56,7 +56,10 @@ def _hurt_bench(b, u, v, *, unplayed=False):
     changed = False
     for p in _bench(b, v):
         if not unplayed or not p.entries:
-            changed |= _lose_hp(b, u, p, 100)
+            if b.rules_version >= 15:
+                changed |= bool(b.damage(u, p, 100, '真实', reason='场下扣除体力'))
+            else:
+                changed |= _lose_hp(b, u, p, 100)
     return changed
 
 

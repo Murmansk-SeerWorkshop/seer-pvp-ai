@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // 七刻印族（圣灵谱尼 1038：轮回 + 虚无/元素/能量/生命/永恒/圣洁）
 //
@@ -66,22 +67,6 @@ LunhuiRuntime& lunhui_runtime(BattleContext* ctx, int owner) {
     return state;
 }
 
-// 伤害发生时点是否落在"对手出手回合"（对手行动半场：ACTION_START..EXTRA_ACTION）。
-// 对手先手 = 先手半场；自己先手 = 对手在后手半场。回合结束/环境/回合外伤害都不算。
-bool in_opponent_action_half(const BattleContext* ctx, int owner, int state_val) {
-    if (!ctx || owner < 0 || owner > 1) {
-        return false;
-    }
-    const int first_start = static_cast<int>(State::BATTLE_FIRST_ACTION_START);
-    const int first_end = static_cast<int>(State::BATTLE_FIRST_EXTRA_ACTION);
-    const int second_start = static_cast<int>(State::BATTLE_SECOND_ACTION_START);
-    const int second_end = static_cast<int>(State::BATTLE_SECOND_EXTRA_ACTION);
-    if (ctx->is_second_mover(owner)) {
-        return state_val >= first_start && state_val <= first_end;
-    }
-    return state_val >= second_start && state_val <= second_end;
-}
-
 // 当前在场的这只精灵就是 1038 宿主吗（见上方 watcher 过滤说明）。
 // ⚠️ 不能用 find_pet_with_soulmark 判：它**只认存活精灵**（hp>0），而本回调恰恰是在
 //    "刚被打到 hp==0"的时刻进来的 —— 用它会把自己判成"不在场"，锁血永远不触发
@@ -108,26 +93,28 @@ EffectResult soulmark_1038_arm_lunhui(BattleContext* ctx, const EffectArgs& args
         return EffectResult::kOk;
     }
     rt.watcher_armed = true;
-    ctx->event_center_.register_watcher(
-        EventType::EVENT_TAKE_DAMAGE, owner, ctx->roundCount, /*duration_rounds=*/0,
-        /*once=*/false,
-        [owner](BattleContext* wctx, const BattleEvent& ev) {
-            if (ev.target != owner || !onstage_pet_has_puni_mark(wctx, owner)) return;
-            ElfPet& self = wctx->getPet(owner);
-            if (self.hp > 0) return;
-            LunhuiRuntime& lun = lunhui_runtime(wctx, owner);
-            // 圣灵谱尼篇 35–36：首次触发限定对手出手，触发后本回合余下伤害仍锁血。
-            if (lun.pending_restore) {
-                self.hp = 1;
-                return;
-            }
-            if (lun.consumed || ev.actor != 1 - owner ||
-                !in_opponent_action_half(wctx, owner, ev.state)) return;
-            lun.consumed = true;
-            lun.pending_restore = true;
-            self.hp = 1;
-        },
-        WatcherScope::TEAM);
+    for (auto type : {EventType::EVENT_TAKE_DAMAGE, EventType::EVENT_LETHAL_DAMAGE_TAKEN}) {
+        ctx->event_center_.register_watcher(
+            type, owner, ctx->roundCount, /*duration_rounds=*/0,
+            /*once=*/false,
+            [owner](BattleContext* wctx, const BattleEvent& ev) {
+                if (ev.target != owner || !onstage_pet_has_puni_mark(wctx, owner)) return;
+                ElfPet& self = wctx->getPet(owner);
+                if (self.hp > 0 && ev.type != EventType::EVENT_LETHAL_DAMAGE_TAKEN) return;
+                LunhuiRuntime& lun = lunhui_runtime(wctx, owner);
+                // 圣灵谱尼篇 35–36：首次触发限定对手出手，触发后本回合余下伤害仍锁血。
+                if (lun.pending_restore) {
+                    if (self.hp == 0) self.hp = 1;
+                    return;
+                }
+                if (lun.consumed || ev.actor != 1 - owner ||
+                    !life119::in_opponent_action_half(wctx, owner, ev.state)) return;
+                lun.consumed = true;
+                lun.pending_restore = true;
+                if (self.hp == 0) self.hp = 1;
+            },
+            WatcherScope::TEAM);
+    }
     return EffectResult::kOk;
 }
 

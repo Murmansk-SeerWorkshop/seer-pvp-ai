@@ -283,29 +283,31 @@ def after_heal(b, u, v, target, gain):
         return
     memory = target.memory
     count = min(4, memory['留魂之蛊'])
-    spent = memory['蛊已汲取'] if memory['蛊汲取回合'] == target.turn else 0
+    # 470. Each successful recovery spends one trigger. Recoveries after
+    # the turn debit already count towards the following turn's allowance.
+    window = target.turn + int(b.rules_version >= 15 and target.turn_closed)
+    spent = memory['蛊已汲取'] if memory['蛊汲取回合'] == window else 0
     if count <= spent:
         return
-    amount = 40*(count-spent)
-    if target is not v and target.reserve and amount >= target.hp:
+    uses = 1 if b.rules_version >= 15 else count - spent
+    amount = 40 * uses
+    if b.rules_version < 15 and target is not v and target.reserve and amount >= target.hp:
         # The engine only transfers a reserve body at front-slot KO. Do not
         # strand a living second body in an unselectable bench slot.
         _record(b, u, '跳过场下双体致死汲取', False, target_slot=target.slot)
         return
     # Commit the count before any nested recovery. If both parties carry
     # parasites, a returned heal can itself be siphoned only once.
-    memory['蛊汲取回合'], memory['蛊已汲取'] = target.turn, count
-    before = target.hp
-    b.set_hp(target, before-amount, '汲取', src=u, reason='留魂之蛊')
-    loss = before-target.hp
-    if not target.hp:
+    memory['蛊汲取回合'], memory['蛊已汲取'] = window, spent + uses
+    loss = b.siphon_hp(u, target, amount, reason='留魂之蛊')
+    if b.rules_version < 15 and not target.hp:
         b.blessing(target)
         if not target.hp and target is not v and not target.reserve:
             target.out = True
     recovered = 0
     if loss and u is b.front(u.side) and u.hp and not u.out:
         recovered = b.heal(u, loss, skill=False)
-    _record(b, u, '留魂之蛊汲取', loss, target_slot=target.slot, count=count-spent,
+    _record(b, u, '留魂之蛊汲取', loss, target_slot=target.slot, count=uses,
             loss=loss, recovered=recovered)
 
 

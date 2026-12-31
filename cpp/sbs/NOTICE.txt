@@ -13,6 +13,11 @@ under engine/ before local edits, with LF line endings. Existing copyright
 and modification notices are retained. Files with AstraSeer changes carry
 a notice at the top. Changes cover turn order, switching, match end, skill
 and soul effects, damage, recovery, resistance, team suits and titles.
+The local Shenliu supplement uses SeerAPI/api-data at revision
+ec2cf6bf408f9e87b10b8f10266a56981bb047d8 (pet 4982, soulmark 2183,
+glossary 609-620). See ../../data/roster/supplement.json and ../../docs/shenliu.md.
+https://github.com/SeerAPI/api-data/tree/ec2cf6bf408f9e87b10b8f10266a56981bb047d8
+The supplemental view and the Shenliu handlers are AstraSeer additions.
 The display registry serializes locally without the network server.
 Four imported files received whitespace-only cleanup plus a change notice.
 The network service, self-play utilities, game database, models and player

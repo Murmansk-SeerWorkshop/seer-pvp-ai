@@ -9,7 +9,7 @@ RESERVE = DATA / 'roster/reserve.csv'
 RANKINGS = DATA / 'rankings/竞技精灵池.json'
 VIEWS = {
     'reserve': '完整储备', 'season': '赛季候选', 'playable': '赛季已接入', 'pending': '尚不可选',
-    'expanded': '扩展试验', 'legacy165': '原有名单', 'december': '12 月名单', 'added': '本次新增',
+    'expanded': '扩展试验', 'legacy165': '原有名单', 'december': '12 月名单', 'added': '12 月新增', 'supplement': '新精灵',
     'verify': '优先核验', 'onboard': '优先补效果', 'later': '后续观察', 'banned': '本季限 0',
 }
 
@@ -42,8 +42,10 @@ def build_pool():
     trial = catalog.data(experimental=True)
     extra = terms.expansion()
     expanded = set(map(int, extra['pets']))
+    recent = set(map(int, terms.supplement()['pets']))
     december, added = set(extra['december']), set(extra['added'])
-    if (december != {k for k, r in reserve.items() if '12月补充名单' in r['入池依据'].split('、')} or
+    if (recent != {k for k, r in reserve.items() if r['入池依据'] == '新精灵'} or
+            december != {k for k, r in reserve.items() if '12月补充名单' in r['入池依据'].split('、')} or
             added != {k for k, r in reserve.items() if r['入池依据'] == '12月补充名单'}):
         raise ValueError('补充名单与图鉴不一致，请核对并重新导出')
     snapshot = json.loads(RANKINGS.read_text(encoding='utf8'))
@@ -84,7 +86,7 @@ def build_pool():
     for row in rows:
         uid = row['id']
         views['reserve'].append(uid)
-        views['added' if uid in added else 'legacy165'].append(uid)
+        views['supplement' if uid in recent else 'added' if uid in added else 'legacy165'].append(uid)
         if uid in december:
             views['december'].append(uid)
         views[row['queue']].append(uid)

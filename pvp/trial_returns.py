@@ -264,7 +264,7 @@ def hit(b, c, eid, a):
         b.inflict(u, v, status_name(a[1]), chance=a[0] / 100)
     if eid == 2174:
         n = a[0] * sum(x == 0 for p in (u, v) for x in p.pp.values())
-        if n and not b.drain(u, v, n, kind='固定'):
+        if n and b.pink_result(u, v, n, '固定', drain=True)[1]:
             b.damage(u, v, n, '真实')
     if eid == 2181:
         return b.cleanse(u)

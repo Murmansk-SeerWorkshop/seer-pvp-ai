@@ -1,6 +1,8 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #include "use_window.h"
 // effect_info 940/1493/2312，接棒按 2213 的登场事件，非限制池同 2074。
 #include "common.h"
+#include "../absorb.h"
 #include "limited_skill.h"
 namespace {
 EffectResult wind(BattleContext* c,const EffectArgs& a){
@@ -39,9 +41,8 @@ EffectResult moon_tick(BattleContext* c,const EffectArgs& a){
     auto v=a.int_args;
     int s=v[0],o=1-s;
     if(c->roundCount<v[3]||!executed_skill_this_round(c,s)||c->getPet(o).hp<=0)return EffectResult::kOk;
-    int before=c->getPet(o).hp;
-    g_core->deal_pink_damage(c,o,v[1],DamageKind::PERCENT_VALUE,s);
-    if(c->getPet(o).hp==before){
+    const auto result=absorb_hp::take(c,s,o,v[1],DamageKind::PERCENT_VALUE,0);
+    if(result.unreceived){
         auto pool=anomaly_pool_all();
         std::erase_if(pool,[](int i){return is_restriction_abnormal_status(static_cast<AbnormalStatusId>(i));});
         g_core->attach_random_anomalies(c,o,pool,v[2],100,s,ChanceSource::Skill);

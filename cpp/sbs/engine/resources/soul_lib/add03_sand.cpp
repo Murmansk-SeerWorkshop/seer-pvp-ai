@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // effect_icon 2079 / effect_des 497。比较当次技能与第五的克制，严格大于。
 #include "pets_a_stage.h"
 #include "../add03_dust.h"
@@ -13,7 +14,7 @@ Sand& sand(BattleContext* c,int s){
 double fifth(BattleContext* c,int s,int t){
 
     const auto& move=c->getPet(s).skills[4];
-    if(move.type==SkillType::Attribute)return 0;
+    if(move.id<=0 || move.type==SkillType::Attribute)return 0;
     return g_core->restraint_multiplier(move.element,c->getPet(t).elementalAttributes.data());
 }
 EffectResult enter(BattleContext* c,Node a){
@@ -35,14 +36,25 @@ EffectResult enter(BattleContext* c,Node a){
             int t=1-side;
             if(d.defenderId!=side || !d.isRed || sand(b,side).high!=b->roundCount ||
                b->ws.attack_credential[t].ignore_damage_limit)return;
-            double r=b->ws.restraint_view[t];
+            // 127, replies 38-40. A missing or status fifth has no
+            // matchup. Only the converted fifth itself uses the new type.
+            const bool direct=d.skip_routine_block;
+            double r=direct ? g_core->restraint_multiplier(d.attribute_element,
+                                b->getPet(side).elementalAttributes.data()) : b->ws.restraint_view[t];
             if(r<0)r=g_core->restraint_multiplier(b->ws.skill_element_view[t],
                                                   b->getPet(side).elementalAttributes.data());
-            bool stronger=r>fifth(b,t,side);
+            const auto& source=b->getPet(t);
+            const bool converted=source.id==4677 || source.id==4706;
+            const bool using_fifth=!direct && b->roundChoice[t][0]==1 && b->roundChoice[t][1]==4;
+            const bool stronger=converted ? (!using_fifth && r>0) : r>fifth(b,t,side);
             int hp=resolve_pet_max_hp(b->getPet(side)),cap=hp/(stronger?4:2);
             if(d.final>cap){
                 d.final=cap;
-                if(stronger)g_core->heal_amount(b,side,hp/2);
+                if(stronger){
+                    // On an attribute hit, recovery follows the actual debit.
+                    if(direct)d.attribute_recovery=hp/2;
+                    else g_core->heal_amount(b,side,hp/2);
+                }
             }
         });
     return EffectResult::kOk;

@@ -254,12 +254,13 @@ def before_extra_damage(b, u, v, kind, amount):
         return amount * (100-4*min(20, u.memory['战意'])) // 100
 
 
-def pending_damage(b, u, v, kind, amount, c):
+def pending_damage(b, u, v, kind, amount, c, *, declared=False):
     """1791. After shields and conversion. Glossary 322 exempts true damage."""
     if u.soul != 1791:
         return
     if (not active(b, u, MARKS) or b.enemy(u) is not v or kind not in ('攻击', '固定', '百分比', '属性')
-            or amount < u.hp or (c and (c.target is not u or not current_cast(b, c)))):
+            or (not declared and amount < u.hp)
+            or (c and (c.target is not u or not current_cast(b, c)))):
         return amount
     # 363. A second lethal segment in the same turn is still capped but
     # neither consumes any newly obtained pages nor grants a second cleanse.

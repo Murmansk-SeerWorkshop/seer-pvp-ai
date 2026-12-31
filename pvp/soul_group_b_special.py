@@ -132,6 +132,7 @@ def blocks_bench_target(b, src, dst):
     return (b.rules_version >= 5 and b.experimental and src is not b.front(src.side)
             and dst is b.front(dst.side)
             and (b.party[dst.side].get('血月') or
+                 (b.rules_version >= 14 and any(p.get('神迹·源质') for p in b.party)) or
                  any(p.hp and _owner(p, 2098) for side in (0, 1) for p in members(b, side))))
 
 

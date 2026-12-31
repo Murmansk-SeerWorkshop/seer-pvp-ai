@@ -40,8 +40,8 @@ class SorensenGuard(unittest.TestCase):
         self.assertFalse(cast.invalid)
         self.assertEqual((cast.damage, target.shield, target.charges['攻击转化']), (0, 150, 1))
         attacks = [e for e in b.ledger.report(b)['events'] if e['kind'] == '攻击']
-        self.assertEqual(len(attacks), cast.hits)
-        self.assertTrue(all(e['reason'] == '魔君抵挡' for e in attacks))
+        self.assertEqual([e['formula']['hits'] for e in attacks], [cast.hits])
+        self.assertEqual(attacks[0]['reason'], '魔君抵挡')
         self.assertLess(target.hp, target.maxhp)  # separate fixed-damage hit effect
 
     def test_attack_immunity_precedes_damage_guard_and_interruption_does_not_spend_it(self):

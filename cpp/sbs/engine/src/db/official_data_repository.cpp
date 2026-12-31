@@ -3,6 +3,7 @@
 #include <db/official_data_repository.h>
 
 #include <db/type_audit.h>
+#include <astra_shenliu_data.h>
 
 #include <sqlite3.h>
 
@@ -243,6 +244,12 @@ bool OfficialDataRepository::open_read_only(const std::string& db_path) {
     }
 
     sqlite3_busy_timeout(connection, 1000);
+    // Only connection-local views. main remains the pinned read-only upstream database.
+    if (sqlite3_exec(connection, astra_shenliu_sql, nullptr, nullptr, nullptr) != SQLITE_OK) {
+        last_error_ = sqlite3_errmsg(connection);
+        sqlite3_close(connection);
+        return false;
+    }
     sqlite3_exec(connection, "PRAGMA query_only = ON", nullptr, nullptr, nullptr);
 
     db_ = connection;

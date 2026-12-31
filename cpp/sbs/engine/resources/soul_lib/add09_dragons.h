@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // effect_icon 2447，effect_des 427、428。双龙是额外精灵，按来源查找，不能假定固定槽位。
 #pragma once
 namespace dragons09 {
@@ -31,6 +32,14 @@ inline void sacrifice(BattleContext* c,int s,int n){
         if(skill.id==(n?38147:38148)) skill.register_usability_effect(n?2358:2359,SkillUsabilityEffectType::IgnorePP);
     if(n) g_core->raise_max_hp_pct(c,s,c->on_stage[s],20);
     else c->ws.damage_reduce_mul[s][3]=20;
+}
+inline void xuan_threshold(BattleContext* b,int s) {
+    if (b->getPet(s).hp <= 0 || !dragon(b,s,1) || dead(b,s,1)) return;
+    const int hp=b->getPet(1-s).hp;
+    if (hp > 0 && hp*5 < resolve_pet_max_hp(b->getPet(s))) {
+        sacrifice(b,s,1);
+        g_core->attach_hp_consume_mark(b,s,b->on_stage[s],1-s,b->on_stage[1-s]);
+    }
 }
 inline void drain(BattleContext* c,int s){
     auto& moves=c->getPet(1-s).skills;
@@ -122,11 +131,28 @@ inline EffectResult enter(BattleContext* c,const EffectArgs& a){
         [s](BattleContext* b,const BattleEvent& e){
             // effect_des 428 只认非致死伤害。先注册的保命监听可能已把 0 血救回。
             if(e.actor!=s || e.target!=1-s || e.amount<=0 || e.lethal_damage || dead(b,s,1)) return;
-            int hp=b->getPet(1-s).hp;
-            if(hp>0 && hp*5<resolve_pet_max_hp(b->getPet(s))){
-                sacrifice(b,s,1);
-                g_core->attach_hp_consume_mark(b,s,b->on_stage[s],1-s,b->on_stage[1-s]);
+            // 004/059. The nonlethal verdict belongs to the incoming packet.
+            // Compare HP after the target's AFTER_ACTION recovery (e.g. Viers)
+            // but before the HP-consumption bucket. Never hit a replacement.
+            const bool first = e.state == int(State::BATTLE_FIRST_ATTACK_DAMAGE);
+            if (e.damage_kind != int(DamageKind::NORMAL) ||
+                (!first && e.state != int(State::BATTLE_SECOND_ATTACK_DAMAGE))) {
+                xuan_threshold(b,s);
+                return;
             }
+            const State when = first ? State::BATTLE_FIRST_ACTION_END : State::BATTLE_SECOND_ACTION_END;
+            Effect effect(id,0,s,-1,EffectArgs({s,b->watcher_valid_id[s],b->watcher_valid_id[1-s]}),
+                [](BattleContext* x,const EffectArgs& a){
+                    const int owner=a.int_args[0];
+                    if (x->watcher_valid_id[owner]==a.int_args[1] && x->watcher_valid_id[1-owner]==a.int_args[2])
+                        xuan_threshold(x,owner);
+                    return EffectResult::kOk;
+                });
+            auto node=std::make_unique<ContinuousEffect>(effect,when,s,1,b->roundCount);
+            node->source_id_=id;
+            node->scope_=EffectScope::TEAM;
+            node->once_=true;
+            b->register_soulmark_effect(when,s,std::move(node));
         },WatcherScope::ON_STAGE,c->watcher_valid_id[s],id);
     return EffectResult::kOk;
 }

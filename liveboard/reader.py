@@ -37,7 +37,15 @@ def plain_name(value):
 @lru_cache(maxsize=1)
 def roster():
     with (ROOT / 'data/roster/ranked120/facts.json').open(encoding='utf8') as f:
-        return {row['name']: row for row in json.load(f)}
+        book = {row['name']: row for row in json.load(f)}
+    # Keep the archived ranking unchanged. Use the same panel and fifth-slot
+    # metadata as the simulator, never the default loadout as an OCR result.
+    from pvp.catalog import profile
+    from pvp.terms import supplement
+    for uid in supplement()['pets']:
+        row = profile(int(uid), experimental=True)
+        book[row['name']] = row
+    return book
 
 
 def match(text, names, is_skill=False):

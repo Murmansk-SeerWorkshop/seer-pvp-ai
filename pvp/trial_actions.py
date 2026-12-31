@@ -205,10 +205,10 @@ def hit(b, c, eid, args):
         amount = v.temp['上回合攻击伤害'] * percent // 100
         return bool(amount and b.damage(u, v, amount, '百分比'))
     if eid == 2319 and v.hp:
-        # 469/470. Use actual HP loss, not the pre-cover damage estimate.
+        # 469/470. Test receipt after cover and before retention.
         percent = args[0] + args[1] * min(4, v.memory['留魂之蛊'])
         amount = (u.stat('def') + u.stat('spd')) * percent // 100
-        if not b.damage(u, v, amount, '百分比') and u.hp and v.hp:
+        if b.pink_result(u, v, amount)[1] and u.hp and v.hp:
             u.memory['封邪之嶂'] = min(4, u.memory['封邪之嶂'] + 1)
             v.memory['留魂之蛊'] = min(4, v.memory['留魂之蛊'] + u.memory['封邪之嶂'])
         return True

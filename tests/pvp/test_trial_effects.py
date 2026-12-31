@@ -175,6 +175,135 @@ class TrialHitBranches(unittest.TestCase):
                 self.assertEqual((u.stages['spe'], v.stages['spe']), (0, -2) if transfer else (-2, 0))
 
 
+class ActiveRecoveryWindow(unittest.TestCase):
+    """Announcements 002, 003 and 006. Zero is different from confirmed defeat."""
+
+    @staticmethod
+    def pair(uid, sid, version=15):
+        b = Battle([dict(uid=uid, panel={'hp': 1200})], [dict(uid=2724, panel={'hp': 1200})],
+                   experimental=True, audit=True, rules_version=version, seed=17)
+        u, v = b.front(0), b.front(1)
+        return b, Cast(u, v, u.skills[sid], True)
+
+    def test_2630_recovers_after_a_lethal_reaction_only_on_a_valid_hit(self):
+        for state in ('pending', 'blocked', 'muted', 'miss', 'out', 'old', 'other_entry'):
+            with self.subTest(state=state):
+                b, c = self.pair(4971, 38663, 14 if state == 'old' else 15)
+                u, v = c.user, c.target
+                u.hp, v.hp, c.damage = 0, 300, 125
+                if state == 'blocked':
+                    u.give('禁疗', 1)
+                if state == 'other_entry':
+                    u.entries += 1
+                u.out, c.hit_muted, c.missed = state == 'out', state == 'muted', state == 'miss'
+                b.resolve_hit(c)
+                self.assertEqual((u.hp, v.hp), (125, 175) if state == 'pending' else (0, 300))
+
+    def test_927_works_for_trial_and_standard_without_enabling_other_recovery(self):
+        from pvp import move_rules
+        for uid, sid, key, gain in ((4004, 29412, '随招回血低血附伤', 600), (4946, 29456, '雷怒', 1200)):
+            for state in ('pending', 'old', 'expired', 'blocked', 'out', 'extra', 'marked', 'stale'):
+                with self.subTest(uid=uid, state=state):
+                    b, c = self.pair(uid, sid, 14 if state == 'old' else 15)
+                    u, v = c.user, c.target
+                    u.hp = 0
+                    if state != 'expired':
+                        u.give(key, 2, sid)
+                    u.give('用招回复', 1, 50)
+                    if state == 'blocked':
+                        u.give('禁疗', 1)
+                    if state == 'stale':
+                        v.entries += 1
+                    u.out, c.bonus = state == 'out', state == 'extra'
+                    u.temp['已判被击败'] = state == 'marked'
+                    move_rules.used(b, c)
+                    expected = gain if state == 'pending' else 0
+                    # 幻影蝶's first-entry floor prevents the last point.
+                    self.assertEqual((u.hp, v.hp), (expected, max(1, 1200 - expected)))
+                    if expected:
+                        self.assertEqual(b.ledger.report(b)['events'][-1]['raw'], expected)
+
+    def test_real_turn_uses_the_restoration_before_interrupt_or_loss(self):
+        for uid, sid, credit in ((4004, 29412, 600), (4946, 29456, 1200), (4677, 37513, 400)):
+            for version in (14, 15):
+                with self.subTest(uid=uid, version=version):
+                    b, c = self.pair(uid, sid, version)
+                    u, v = c.user, c.target
+                    seen = []
+
+                    def reaction(b, phase):
+                        if phase == '行动后' and b._acting and b._acting[0] == 0:
+                            b.damage(v, u, u.hp, '真实')
+                            seen.append(u.hp)
+
+                    b.phase_observer = reaction
+                    b.step(sid, 12011)
+                    self.assertEqual(seen, [0])
+                    restores = [e['recovered'] for e in b.ledger.report(b)['events']
+                                if e['phase'] == '行动后' and e['kind'] == '恢复' and e['target']['side'] == 0]
+                    self.assertEqual(restores, [credit] if version == 15 else [])
+                    self.assertEqual(b.done, version == 14)
+
+    def test_1674_allows_either_party_at_zero_before_the_ko_gate(self):
+        from pvp import move_rules
+        for state in ('user', 'foe', 'both', 'out', 'blocked', 'not_active', 'old', 'old_foe'):
+            with self.subTest(state=state):
+                b, c = self.pair(4677, 37513, 14 if state.startswith('old') else 15)
+                u, v = c.user, c.target
+                if state != 'not_active':
+                    u.give('随招吸取未伤追加', 4, c.id)
+                u.hp = 100 if state in ('foe', 'out', 'old_foe') else 0
+                if state in ('foe', 'both', 'out', 'old_foe'):
+                    v.hp = 0
+                v.out = state == 'out'
+                if state == 'blocked':
+                    u.give('禁疗', 1)
+                move_rules.used(b, c)
+                self.assertEqual((u.hp, v.hp), {
+                    'user': (400, 800), 'foe': (500, 0), 'both': (400, 0), 'out': (100, 0),
+                    'blocked': (0, 800), 'not_active': (0, 1200), 'old': (0, 1200),
+                    'old_foe': (100, 0),
+                }[state])
+
+
+class PinkFollowup(unittest.TestCase):
+    def test_explicit_immunity_and_no_damage_are_distinct(self):
+        for sid, fallback, explicit in ((27020, 300, False), (27437, 300, False),
+                                        (27549, 300, False), (28360, 300, False),
+                                        (37513, 300, False), (38421, 260, False), (29048, 250, True)):
+            for mode in ('cover', 'immune', 'half_cover', 'forbidden'):
+                with self.subTest(sid=sid, mode=mode):
+                    b, c = fixture(sid)
+                    u, v = c.user, c.target
+                    trial.hit(b, c)
+                    u.hp = v.hp = 1200
+                    if mode == 'cover':
+                        v.cover = 2000
+                    if mode == 'half_cover':
+                        v.cover = 100
+                    if mode == 'immune':
+                        v.give('免百分比' if sid in (37513, 29048) else '免固定', 1)
+                    if mode == 'forbidden':
+                        u.give('禁粉伤', 1)
+                    trial.used(b, c)
+                    damage = (400 if sid in (37513, 29048) else 300) - 100
+                    extra = fallback if mode == 'immune' or (mode == 'cover' and not explicit) else 0
+                    self.assertEqual(v.hp, 1200 - (damage if mode == 'half_cover' else extra))
+
+    def test_retention_at_one_hp_does_not_count_as_a_missed_packet(self):
+        for audit in (True, False):
+            for sid in (37513, 38421):
+                b = Battle([4677], [2724], audit=audit, experimental=True)
+                u, v = b.front(0), b.front(1)
+                v.hp = 1
+                c = Cast(u, v, replace(next(iter(u.skills.values())), id=sid), True)
+                trial.hit(b, c)
+                with patch.object(b, 'damage', wraps=b.damage) as issue:
+                    trial.used(b, c)
+                self.assertNotIn('真实', [item.args[3] for item in issue.call_args_list])
+                self.assertEqual(v.hp, 1)
+
+
 class TrialClauses(unittest.TestCase):
     def test_recurring_clauses_require_a_landed_setup_and_known_shape(self):
         for sid, eid in ((29016, 717), (38421, 1892), (37513, 1674),

@@ -4,6 +4,8 @@
 #include "session.hpp"
 #include <effects/spirit_lifecycle.h>
 #include <nutao_runtime.h>
+#include <diwang_runtime.h>
+#include <astra_shenliu.h>
 #include <wuji_shengwu_runtime.h>
 #include <primitives/battle_primitives.h>
 #include <iostream>
@@ -50,7 +52,9 @@ struct Trial {
     BattleFsm fsm{false, BattleFsm::LogMode::Quiet};
     BattleContext c;
     std::vector<BattleEvent> events;
-    int priorities[2]{}, boosts[2]{}, drops[2]{};
+    // Skill bonuses are observable even in single-sided probes. Actual numeric
+    // priority is available to effects only if both sides selected a skill.
+    int priorities[2]{}, pet_priorities[2]{}, boosts[2]{}, drops[2]{};
     int hits[2]{}, defense[2]{}, sp_defense[2]{}, dodge_pct[2]{};
     int power[2]{};
     bool pierced[2]{}, critical[2]{}, certain[2]{}, first[2]{}, guarded[2]{};
@@ -99,7 +103,8 @@ struct Trial {
                             dodge_pct[s] = int(ctx->ws.dodge_rate[s] * 100 + 0.5f);
                             guarded[s] = ctx->is_immune(s, ImmunityType::ANOMALY,
                                                         State::BATTLE_FIRST_SKILL_EFFECT, 0);
-                            priorities[s] = ctx->ws.preemptive_level[s];
+                            priorities[s] = ctx->ws.selected_skill_priority[s];
+                            pet_priorities[s] = ctx->ws.preemptive_level[s];
                             boosts[s] = int(ctx->ws.damage_add_pct[s]);
                             drops[s] = ctx->ws.damage_reduce_add[s][0];
                             critical[s] = ctx->ws.must_crit[s];
@@ -165,8 +170,404 @@ struct Trial {
     }
 };
 
-// SeerAPI soulmark 128, effect_icon 349. These tests use the actual
-// default moves and separately isolate repeated lethal hits and entry timing.
+// Bilibili 137, 139, 140 in docs/MECHANICS_REFERENCES.md.
+// Vary only the panel, skill and sampled coefficient. Probe the actual FSM's roll bounds.
+void combo_rounding(const Roster& pool) {
+    auto verify = [&](int power, int attack, int defense, int hits, double factor, bool crit,
+                      int low, int high) {
+        Trial b(pool, neutral_id);
+        b.large_target();
+        auto& move = b.pet().skills[0];
+        move.power = power;
+        move.critical_strike_rate = crit ? 100.f : 0.f;
+        move.combo_min = move.combo_max = hits;
+        for (auto key : {Stat::PHYSICAL_ATTACK, Stat::SPECIAL_ATTACK})
+            b.pet().numericalBase[key] = b.pet().numericalProperties[key] = attack;
+        for (auto key : {Stat::DEFENSE, Stat::SPECIAL_DEFENSE})
+            b.pet(1).numericalBase[key] = b.pet(1).numericalProperties[key] = defense;
+        b.pet(1).damage_resist.crit_pct = 35;
+        int hits_seen = 0, minimum = -1, maximum = -1, sampled = -1;
+        b.c.event_center_.register_watcher(EventType::EVENT_SKILL_USED, 0, 0, 0, false,
+            [factor](BattleContext* ctx, const BattleEvent&) {
+                ctx->ws.force_involve[0] = true;
+                ctx->ws.restraint_view[0] = factor;
+            }, WatcherScope::TEAM);
+        b.c.event_center_.register_watcher(EventType::EVENT_ATTACK_RESOLVED, 0, 0, 0, false,
+            [&](BattleContext* ctx, const BattleEvent& e) {
+                if (e.actor != 0) return;
+                ++hits_seen;
+                sampled = ctx->resolvedDamage.base;
+                minimum = ctx->ws.red_damage_roll_min[0];
+                maximum = ctx->ws.red_damage_roll_max[0];
+            }, WatcherScope::TEAM);
+        b.turn(0);
+        require(hits_seen == 1 && b.hits[0] == hits, "expected one combined hit");
+        require(minimum == low && maximum == high, "expected " + std::to_string(low) + ".." +
+            std::to_string(high) + " got " + std::to_string(minimum) + ".." + std::to_string(maximum));
+        const int loss = sampled;
+        require(loss >= low && loss <= high && loss % (hits * (crit ? 2 : 1)) == 0,
+                "live combo base " + std::to_string(loss) + " out of range or step " + std::to_string(hits));
+    };
+    verify(1, 933, 501, 90, .75, false, 270, 360);
+    verify(1, 933, 505, 90, .75, false, 180, 270);
+    verify(25, 321, 464, 6, 1.5, false, 186, 222);
+    verify(25, 321, 464, 6, 1.5, true, 240, 288);
+}
+
+// 062. Keep actor and damage identical. Only the action window changes.
+void sp_declared(const Roster& pool, int id) {
+    Trial b(pool, id, 13311);
+    b.large_target(0, 1000);
+    b.c.ws.preemptive_right = PreemptiveRight::SEER_ROBOT_2;
+    b.c.currentState = State::BATTLE_FIRST_SKILL_EFFECT;
+    deal_damage(&b.c, 0, 37, DamageKind::FIXED, 1);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(b.hp() == (id == 4648 ? 1000 : 963) && b.count(EventType::EVENT_DEATH, 0) == 0,
+            "declared lethal changed the debit or caused a KO, HP " + std::to_string(b.hp()));
+    if (id == 5000 || id == 3467) {
+        b.c.currentState = State::BATTLE_SECOND_SKILL_EFFECT;
+        deal_damage(&b.c, 0, 2000, DamageKind::TRUE_DMG, 1);
+        b.c.event_center_.drain(&b.c, b.c.roundCount);
+        require(b.hp() == 1, "declaration did not activate this turn's floor");
+    } else if (id == 4648) {
+        require(b.pet().shield_bank_.total() == 1000 && b.pet().hood_bank_.total() == 1000,
+                "first declared lethal did not grant both shields");
+        b.pet().hood_bank_.clear();
+        deal_damage(&b.c, 0, 37, DamageKind::FIXED, 1);
+        b.c.event_center_.drain(&b.c, b.c.roundCount);
+        require(b.hp() == 963, "second declared lethal granted another heal");
+    } else if (id == 3577) {
+        require(b.pet().soulmark_storage.contains(990116402), "missing blessing");
+    } else if (id == 4586) {
+        require(apply_anomaly(&b.c, 0, 7, 1, 1) == ApplyAnomalyResult::TARGET_IMMUNE,
+                "declaration did not activate control immunity");
+    }
+}
+
+void sp_absorbed(const Roster& pool) {
+    Trial b(pool, 3577, 13311);
+    b.large_target(0, 1000);
+    b.c.ws.preemptive_right = PreemptiveRight::SEER_ROBOT_2;
+    b.c.currentState = State::BATTLE_FIRST_SKILL_EFFECT;
+    b.pet().hood_bank_.add(0, 50, 777, 0);
+    deal_damage(&b.c, 0, 37, DamageKind::FIXED, 1);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(b.hp() == 1000 && b.pet().hood_bank_.total() == 13 &&
+            !b.pet().soulmark_storage.contains(990116402), "a fully absorbed hit declared lethal");
+}
+
+void lethal_window(const Roster& pool, int id) {
+    for (bool first : {true, false}) {
+        for (auto when : {State::BATTLE_FIRST_SKILL_EFFECT, State::BATTLE_SECOND_SKILL_EFFECT,
+                          State::BATTLE_ROUND_END}) {
+            Trial b(pool, id);
+            b.c.ws.preemptive_right = first ? PreemptiveRight::SEER_ROBOT_1
+                                            : PreemptiveRight::SEER_ROBOT_2;
+            b.c.currentState = when;
+            const bool opposing_action = when == (first ? State::BATTLE_SECOND_SKILL_EFFECT
+                                                        : State::BATTLE_FIRST_SKILL_EFFECT);
+            auto hit = [&]() {
+                deal_damage(&b.c, 0, 2000, DamageKind::TRUE_DMG, 1);
+                b.c.event_center_.drain(&b.c, b.c.roundCount);
+            };
+            hit();
+            require(b.hp() == int(opposing_action),
+                    "lethal floor outside opponent action or missed in action " +
+                    std::to_string(int(when)) + " HP " + std::to_string(b.hp()));
+            if (opposing_action) {
+                b.c.currentState = State::BATTLE_ROUND_END;
+                hit();
+                require(b.hp() == 1, "subsequent hit bypassed the active floor");
+            }
+        }
+    }
+}
+
+// 574, reference 72. Reapplying a full moon cannot bank nine turns.
+void moon_cap(const Roster& pool) {
+    Trial one(pool, 3432);
+    one.large_target();
+    one.turn(0);
+    require(std::any_cast<int>(one.c.plugin_storage.at(2555741)) == 1,
+            "moon expired before the first affected round");
+    one.turn();
+    require(std::any_cast<int>(one.c.plugin_storage.at(2555741)) == 0,
+            "one turn of moon lasted into a second round");
+
+    Trial b(pool, 3432);
+    b.large_target();
+    b.pet().soulmark_storage[2555] = 4;
+    b.c.plugin_storage[2555741] = 4;
+    b.turn(0);
+    int left = std::any_cast<int>(b.c.plugin_storage.at(2555741));
+    require(left == 5, "expected five turns of moon, found " + std::to_string(left));
+}
+
+// References 5, 62. An attach ban is checked before recording or immunity.
+void attach_ban(const Roster& pool, int defender) {
+    Trial b(pool, neutral_id, defender);
+    if (defender == 3432) b.c.plugin_storage[2555740] = 2;  // Moon on side 0
+    b.c.grant_immunity(1, ImmunityType::ANOMALY, coverage_all(), 0, 0, 0,
+                       false, EffectScope::ON_STAGE, 1, 96701);
+    b.c.ws.anomaly_applied_by_opponent[1] = false;
+    int attempts = 0;
+    b.c.event_center_.register_watcher(EventType::EVENT_ANOMALY_ATTEMPT, 1, 0, 0, false,
+        [&](BattleContext*, const BattleEvent&) { ++attempts; }, WatcherScope::TEAM);
+    auto denied = apply_anomaly(&b.c, 1, int(AbnormalStatusId::Paralysis), 1, 0, 50);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(denied == ApplyAnomalyResult::BLOCKED_BY_EFFECT && !attempts &&
+                !b.c.ws.anomaly_applied_by_opponent[1],
+            "a forbidden attachment counted as an attempt");
+    auto restriction = apply_anomaly(&b.c, 1, int(AbnormalStatusId::Crippled), 1, 0, 100);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(restriction == ApplyAnomalyResult::TARGET_IMMUNE,
+            "expected the untouched ticket to block a restriction, got " + std::to_string(int(restriction)));
+    require(attempts == 1, "expected a single valid attempt, got " + std::to_string(attempts));
+    if (defender == 3432) {
+        b.c.plugin_storage.erase(2555740);
+        require(apply_anomaly(&b.c, 1, int(AbnormalStatusId::Paralysis), 1, 0, 100)
+                    == ApplyAnomalyResult::SUCCESS, "moon protection persisted after transfer");
+    }
+}
+
+void pooled_attach_ban(const Roster& pool, int defender) {
+    Trial b(pool, neutral_id, defender);
+    if (defender == 3432) b.c.plugin_storage[2555740] = 1;
+    int notices = 0;
+    for (auto type : {EventType::EVENT_ANOMALY_ATTEMPT, EventType::EVENT_ANOMALY_ATTACH_LOW_CHANCE})
+        b.c.event_center_.register_watcher(type, 1, 0, 0, false,
+            [&](BattleContext*, const BattleEvent&) { ++notices; }, WatcherScope::TEAM);
+    auto out = attach_random_anomalies(&b.c, 1, {0, 1, 2}, 2, 50, 0);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(!out.rolled && !out.landed && !notices,
+            "a wholly forbidden pool still rolled or notified observers");
+}
+
+// Reply 49. Effect 1141 may retry a failed chance roll, never a blocked proc.
+void combo_control(const Roster& pool) {
+    bool retried = false, stopped_early = false;
+    for (unsigned seed = 1; seed <= 32; ++seed) {
+        Trial b(pool, neutral_id, neutral_id, neutral_id, seed, [](ElfPet& p) {
+            p.skills[0] = Skills(34484);
+            p.skills[0].combo_min = p.skills[0].combo_max = 6;
+        });
+        b.large_target();
+        b.c.grant_immunity(1, ImmunityType::ANOMALY, coverage_all());
+        b.turn(0);
+        if (b.hits[0] < 2) continue;
+        auto audit = [&](int field) {
+            const auto& log = b.c.plugin_storage;
+            auto it = log.find(1011410000 + field);
+            return it == log.end() ? 0 : std::any_cast<int>(it->second);
+        };
+        const int attempts = audit(7), blocked = audit(12);
+        require(blocked <= 1, "1141 consumed immunity " + std::to_string(blocked) + " times");
+        if (blocked) {
+            retried |= attempts > 1;
+            stopped_early |= attempts < b.hits[0];
+        } else {
+            require(attempts == b.hits[0], "1141 stopped after a failed roll");
+        }
+    }
+    require(retried && stopped_early, "1141 missing retry or early stop on actual proc");
+}
+
+void priority_without_duel(const Roster& pool) {
+    for (int s : {0, 1}) {
+        Trial b(pool, s ? neutral_id : 3886, s ? 3886 : neutral_id);
+        b.large_target(1-s);
+        b.turn(s ? pass : 0, s ? 0 : pass);
+        require(b.hits[s] > 0 && b.priorities[s] == 3 &&
+                b.pet_priorities[0] == 0 && b.pet_priorities[1] == 0,
+                "a pass cannot confer numeric priority");
+        b.turn(s ? 1 : 0, s ? 0 : 1);
+        require(b.priorities[s] == 3 && b.pet_priorities[s] == 3,
+                "normal skill priority must return on the next turn");
+    }
+}
+
+void light_last_positive(const Roster& pool) {
+    Trial b(pool, 3311);
+    b.large_target();
+    b.large_target(1);
+    b.turn(pass, 0);
+    const int hit = b.max_hp() - b.hp();
+    require(hit > 1, "opening red damage for light memory");
+    b.turn(pass, 1);
+    require(b.max_hp() - b.hp() == hit, "second action must not deal red damage");
+    b.turn(0);
+    require(b.count(EventType::EVENT_TAKE_PINK_DAMAGE, 1, hit/2) == 1,
+            "922 must remember the last positive attack across a status skill");
+}
+
+void shenliu_departure(const Roster& pool) {
+    namespace sl = shenliu;
+    Trial b(pool,4982);
+    const int hp=b.max_hp(), atk=b.pet().numericalBase[Stat::PHYSICAL_ATTACK];
+    sl::assign(b.pet(),13);
+    sl::complete(&b.c,0,2);
+    b.turn(swap_to(1));
+    const auto& old=b.c.seerRobot[0].elfPets[0];
+    require(sl::code(old)==0 && old.numericalBase[Stat::PHYSICAL_ATTACK]==atk &&
+            old.hp==hp && old.numericalBase[Stat::HP]==hp, "element bonus survived switch");
+    b.turn(swap_to(0));
+    require(sl::code(b.pet())==0 && sl::miracle(&b.c,0,2), "team miracle lost across switch");
+    sl::assign(b.pet(),22);
+    b.pet().hp=0;
+    // A defeated or already absent owner cannot complete a rite.
+    sl::assign(b.pet(),222);
+    sl::round_end(&b.c,0);
+    require(!sl::miracle(&b.c,0,1), "KO completed an elemental rite");
+}
+
+void shenliu_elements(const Roster& pool) {
+    namespace sl = shenliu;
+    Trial b(pool,4982);
+    require(sl::active(&b.c,0,1) && sl::active(&b.c,0,3), "missing opening rites");
+    b.large_target();
+    b.turn(0);
+    require(sl::code(b.pet())==1, "first physical must give one water");
+    const int hp=b.max_hp();
+    b.turn(2);
+    require(sl::code(b.pet())==13 && b.hp()==hp+60 && b.max_hp()==hp+60, "grass panel");
+    b.turn(3);
+    require(sl::miracle(&b.c,0,3) && !sl::code(b.pet()) && b.max_hp()==hp, "harmony conversion");
+    Trial mix(pool,4982);
+    sl::assign(mix.pet(),112);
+    sl::round_end(&mix.c,0);
+    require(sl::miracle(&mix.c,0,2), "polarization");
+    sl::assign(mix.pet(),333);
+    sl::round_end(&mix.c,0);
+    require(sl::blocked(&mix.c) && sl::free_pp(&mix.c,0),"origin");
+    mix.pet().skills[0].pp=0;
+    require(mix.pet().skills[0].skill_usable(&mix.c,0),"origin zero PP");
+    sl::assign(mix.pet(),123);
+    sl::assign(mix.pet(),1232);
+    require(sl::code(mix.pet())==232,"FIFO");
+}
+void shenliu_rites(const Roster& pool) {
+    namespace sl = shenliu;
+    Trial b(pool,4982);
+    b.large_target(1,3000);
+    b.pet().hp=150;
+    b.turn(1);
+    require(b.hp(1)==1000,"2644 double drain");
+    require(b.hp()==b.max_hp(),"2644 recovery");
+    Trial fifth(pool,4982);
+    fifth.large_target();
+    sl::assign(fifth.pet(),1);
+    fifth.pet().hp=100;
+    fifth.turn(4);
+    require(sl::code(fifth.pet())==1 && fifth.hp()>100 && fifth.hp()<=250, "2650 / 2651");
+    Trial ko(pool,4982);
+    ko.pet(1).hp=1;
+    ko.turn(4);
+    require(sl::get(ko.pet().on_stage_storage,sl::tickets)==2,"2652 two rescues");
+    for (int n=1;n>=0;--n) {
+        deal_damage(&ko.c,0,2000,DamageKind::TRUE_DMG,1);
+        require(ko.hp()==1 && sl::get(ko.pet().on_stage_storage,sl::tickets)==n,"2652 debit");
+    }
+    sl::complete(&ko.c,0,3);
+    deal_damage(&ko.c,0,2000,DamageKind::TRUE_DMG,1);
+    require(ko.hp()==1 && !sl::any(&ko.c,0),"2584 spend one miracle");
+}
+void shenliu_boundaries(const Roster& pool) {
+    namespace sl = shenliu;
+    // Arrange the shield values just after the red hit. The attack itself
+    // would otherwise change the amounts before the 2640 comparison.
+    for (int cover : {100, 110}) {
+        Trial b(pool,4982);
+        b.large_target();
+        b.pet().hp=50;
+        b.c.event_center_.register_watcher(EventType::EVENT_ATTACK_RESOLVED,0,0,0,false,
+            [cover](BattleContext* c, const BattleEvent& e) {
+                if (e.actor!=0) return;
+                c->getPet(1).shield_bank_.add(0,100,777,0);
+                c->getPet(1).hood_bank_.add(0,cover,777,0);
+            }, WatcherScope::TEAM);
+        b.turn(0);
+        require(b.hp()==150+cover, "2640 sum");
+        const bool equal=cover==100;
+        require(b.pet(1).shield_bank_.total()==(equal ? 0 : 100)
+             && b.pet(1).hood_bank_.total()==(equal ? 0 : cover)
+             && b.count(EventType::EVENT_TAKE_PINK_DAMAGE,1,100)==int(equal), "2640 equality");
+    }
+    Trial guard(pool,4982);
+    guard.c.grant_immunity(1,ImmunityType::PERCENT_DAMAGE,coverage_all());
+    guard.turn(1);
+    require(guard.hp(1)==guard.max_hp(1) &&
+            sl::window(&guard.c,0,sl::dodge_until,sl::dodge_epoch), "2644 explicit immunity");
+    Trial zero(pool,4982);
+    zero.pet(1).hood_bank_.add(0,1000,777,0);
+    zero.turn(1);
+    require(zero.hp(1)==zero.max_hp(1) &&
+            !sl::window(&zero.c,0,sl::dodge_until,sl::dodge_epoch), "2644 absorbed");
+    Trial rescue(pool,neutral_id,neutral_id,4982);
+    rescue.c.ability_levels[1][0]=2;
+    deal_damage(&rescue.c,0,2000,DamageKind::TRUE_DMG,1);
+    rescue.turn();
+    require(rescue.pet().id==4982 && !rescue.c.ability_levels[1][0] &&
+            sl::miracle(&rescue.c,0,1) && sl::miracle(&rescue.c,0,2) && sl::miracle(&rescue.c,0,3),
+            "2584 clear on the forced entry itself");
+}
+void shenliu_targeting(const Roster& pool, int enemy) {
+    namespace sl = shenliu;
+    Trial b(pool, neutral_id, enemy, 4982);
+    deal_damage(&b.c, 0, 2000, DamageKind::TRUE_DMG, 1);
+    auto& m = b.c.seerRobot[0].elfPets[1].soulmark_storage;
+    require(b.hp() == 0 && b.c.forced_expel_pending[0] == 0 && !m.contains(sl::rescued),
+            "invalid off-field rescue through " + std::to_string(enemy));
+}
+
+void shenliu_interrupted_rescue(const Roster& pool) {
+    namespace sl = shenliu;
+    Trial b(pool, neutral_id, neutral_id, 4982);
+    bool saved = false;
+    b.c.event_center_.register_watcher(EventType::EVENT_ATTACK_RESOLVED, 1, 0, 0, false,
+        [&](BattleContext* c, const BattleEvent& e) {
+            if (e.actor != 1) return;
+            deal_damage(c, 0, 2000, DamageKind::TRUE_DMG, 1);
+            saved = c->getPet(0).hp == 1 && c->forced_expel_pending[0] == 3;
+            deal_damage(c, 0, 2000, DamageKind::TRUE_DMG, 1);
+        }, WatcherScope::TEAM);
+    b.turn(pass, 0);
+    require(saved && b.hp() == 0 && b.c.currentState == State::CHOOSE_AFTER_DEATH,
+            "expected rescue then KO before forced entry");
+    b.submit(0, swap_to(2));
+    require(b.pet().id == 3056 && !b.c.forced_expel_pending[0],
+            "the replacement inherited the rescued ally's forced switch");
+    // A newly activated suppression field cannot cancel the on-stage followup.
+    b.c.block_offstage_to_onstage = true;
+    b.c.ability_levels[1][0] = 2;
+    b.turn(swap_to(1));
+    require(b.pet().id == 4982 && !b.c.ability_levels[1][0] && sl::any(&b.c, 0),
+            "the rescuer lost its entry effect on the ally's KO");
+}
+
+void shenliu_bench(const Roster& pool) {
+    namespace sl = shenliu;
+    Trial b(pool,neutral_id,neutral_id,4982);
+    deal_damage(&b.c,0,2000,DamageKind::TRUE_DMG,1);
+    require(b.hp()==1 && b.c.forced_expel_pending[0]==3,"save ally");
+    b.turn();
+    require(b.pet().id==4982, "named rescuer");
+    require(sl::get(b.pet().soulmark_storage, sl::arrival) == 1,
+            "an empty purge must not consume the rescue followup");
+    b.turn(swap_to(2));
+    b.c.ability_levels[1][0] = 2;
+    b.turn(swap_to(1));
+    require(sl::get(b.pet().soulmark_storage, sl::arrival) == 2 && !b.c.ability_levels[1][0],
+            "rescue followup did not retry on re-entry");
+    b.turn(swap_to(2));
+    b.c.ability_levels[1][0] = 2;
+    b.turn(swap_to(1));
+    require(b.c.ability_levels[1][0] == 2, "successful followup repeated");
+    Trial a(pool,4982,neutral_id,neutral_id,991,[](ElfPet& p){ p.skills[0]=Skills(29559); });
+    a.turn(0);
+    a.replace();
+    require(a.c.is_immune(0,ImmunityType::ANOMALY,State::BATTLE_FIRST_SKILL_EFFECT,0),"144 immunity");
+}
+
 void butterfly_first_two(const Roster& pool) {
     Trial b(pool, 3716, 2724, neutral_id, 1);
     b.turn(0, 3);
@@ -176,6 +577,155 @@ void butterfly_first_two(const Roster& pool) {
             "349 first two turns must block 2160 fatigue");
     require(apply_anomaly(&b.c, 1, 7, 2, 0) == ApplyAnomalyResult::SUCCESS,
             "349 must expire before third action");
+}
+
+void true_bench_deduction(const Roster& pool) {
+    Trial b(pool, 3550, 2724);
+    b.large_target(1, 10000);
+    b.c.ability_levels[1][0] = 2;
+    auto& team = b.c.seerRobot[1].elfPets;
+    for (int i = 2; i < 6; ++i) team[i].hp = 0;
+    team[1].hp = 72;
+    b.turn(0, pass);
+    require(team[1].hp == 1, "1298 off-field damage did not leave 1 HP");
+}
+
+void gu_recovery(const Roster& pool, bool full) {
+    Trial b(pool, 3516);
+    b.large_target(1, 1000);
+    diwang_plant_gu(&b.c, 1, 2);
+    auto recover = [&] {
+        heal_amount(&b.c, 1, 10);
+        b.c.event_center_.drain(&b.c, b.c.roundCount);
+    };
+    if (full) {
+        recover();
+        require(b.hp(1) == 1000, "470 triggered on recovery at full HP");
+        return;
+    }
+    b.pet().hp = 100;
+    b.pet(1).hp = 300;
+    b.c.currentState = State::BATTLE_ROUND_END;
+    for (int expected : {270, 240, 250}) {
+        recover();
+        require(b.hp(1) == expected, "470 should trigger once per actual recovery");
+    }
+    b.c.currentState = State::BATTLE_ROUND_REDUCTION_NEW_ROUND_END;
+    recover();
+    require(b.hp(1) == 220, "470 did not start the next allowance after round debit");
+    ++b.c.roundCount;
+    b.c.currentState = State::BATTLE_ROUND_START;
+    recover();
+    recover();
+    require(b.hp(1) == 200 && b.hp() == 260, "470 forgot the post-round recovery");
+}
+
+void gu_retention(const Roster& pool) {
+    Trial b(pool, 3516, 2724);
+    diwang_plant_gu(&b.c, 1, 1);
+    b.pet().hp = 100;
+    b.pet(1).hp = 1;
+    heal_amount(&b.c, 1, 10);
+    b.c.event_center_.drain(&b.c, b.c.roundCount);
+    require(b.hp() == 110 && b.hp(1) == 1,
+            "470 returned HP not taken, HP " + std::to_string(b.hp()) + "/" + std::to_string(b.hp(1)));
+}
+
+// Reference 127 and replies 38-40. Compare the skill actually being used
+// with the fifth slot, including an absent or transformed fifth.
+void sand_fifth_cap(const Roster& pool, bool direct) {
+    for (int s : {0, 1}) for (int id : {2724, 4677, 4706}) {
+        int t = 1 - s;
+        Trial b(pool, s ? 4354 : id, s ? id : 4354);
+        auto& c = b.c;
+        b.large_target(t, 1000);
+        c.currentState = State::BATTLE_ROUND_START;
+        c.execute_registered_actions(t, State::BATTLE_ROUND_START);
+        c.ws.restraint_view[s] = 1.0;
+        c.roundChoice[s][0] = 1;
+        c.roundChoice[s][1] = 0;
+        if (direct) {
+            if (id != 2724) continue;
+            const int element[2] = {8, 0};
+            // At full HP an early heal would be wasted, giving 750 instead.
+            deal_attribute_damage(&c, t, 10000, element, s);
+            require(b.hp(t) == 1000, "2079 direct damage recovery order, HP " + std::to_string(b.hp(t)));
+            b.pet(t).hp = 250;
+            deal_attribute_damage(&c, t, 10000, element, s);
+            require(!b.hp(t), "2079 revived a defeated defender");
+            continue;
+        }
+        for (int slot : {0, 4}) {
+            if (id == 2724 && slot == 4) continue;
+            c.roundChoice[s][1] = slot;
+            auto& d = c.resolvedDamage;
+            d = DamageSnapshot{};
+            d.attackerId = s;
+            d.defenderId = t;
+            d.isRed = true;
+            d.final = 2000;
+            c.damage_pipeline_.run(&c, s, t, DamagePipeline::phase_bit(DamagePhase::CAP));
+            require(d.final == (slot == 4 ? 500 : 250),
+                    "2079 cap, id " + std::to_string(id) + " slot " + std::to_string(slot)
+                    + " got " + std::to_string(d.final));
+        }
+    }
+}
+
+void true_siphon(const Roster& pool) {
+    Trial sand(pool, 4354, 2724);
+    sand.pet(1).hp = 1;
+    sand.pet().hp = 50;
+    sand.turn(3, pass);
+    require(sand.hp(1) == 1 && sand.hp() == 50, "2354 took retained HP or healed from nothing");
+
+    Trial b(pool, 4942, 2724);
+    auto& ally = b.c.seerRobot[0].elfPets[1];
+    b.pet().soulmark_storage[253320] = 520;
+    ally.hp = 1;
+    b.pet(1).hp = 43;
+    b.turn(1, pass);
+    require(b.hp(1) == 1 && ally.hp == 43, "2532 recovered the requested amount rather than HP lost: " +
+            std::to_string(b.hp(1)) + "/" + std::to_string(ally.hp));
+}
+
+// Official 004 and the 101 HP Viers example in 059. Only the adjacent
+// ally changes. Xuan must test the HP remaining after the target recovers.
+void dragon_after_heal(const Roster& pool) {
+    for (int side : {0, 1}) for (bool adjacent : {true, false}) {
+        Trial b(pool, side ? 4000 : 4186, side ? 4186 : 4000);
+        const int victim = 1-side;
+        b.large_target(0, 1200);
+        b.large_target(1, 1200);
+        b.pet(victim).hp = 101;
+        if (!adjacent) b.c.seerRobot[victim].elfPets[1].hp = 0;
+        auto& move = b.pet(side).skills[0];
+        move = Skills(10008);
+        move.must_hit = true;
+        move.power = 18;
+        b.turn(side ? pass : 0, side ? 0 : pass);
+        int red = b.c.resolvedDamage.final;
+        require(1 < red && red < 101, "428 expected nonlethal red " + std::to_string(red));
+        require(b.max_hp(side) == (adjacent ? 1200 : 1440)
+                && b.hp(victim) == (adjacent ? 501 - red : 0),
+                "428 priority " + std::to_string(side) + " adjacent " + std::to_string(adjacent)
+                + " red " + std::to_string(red) + " hp " + std::to_string(b.hp(victim))
+                + " cap " + std::to_string(b.max_hp(side)));
+    }
+}
+
+void dragon_vs_retention(const Roster& pool) {
+    for (int cover : {0, 1, 405}) {
+        Trial b(pool, 4186, 2724);
+        b.large_target(1, 405);
+        const int before = b.max_hp();
+        if (cover) b.pet(1).hood_bank_.add(0, cover, 777, 0);
+        deal_damage(&b.c, 1, 405, DamageKind::FIXED, 0);
+        b.c.event_center_.drain(&b.c, b.c.roundCount);
+        require(b.max_hp() == (cover == 1 ? before * 6 / 5 : before),
+                "428 confused retained HP and non-lethal HP, cover " + std::to_string(cover));
+        if (cover != 1) require(b.hp(1) == (cover ? 405 : 1), "428 bypassed HP retention");
+    }
 }
 
 void butterfly_lethal(const Roster& pool) {
@@ -777,6 +1327,64 @@ void equip(Trial& b, int move, int slot = 0, int side = 0, int isolate = 0) {
     require(found, "isolated term absent: " + std::to_string(isolate));
 }
 
+// 005/061. Explicit immunity, reduction to zero and full absorption can
+// give identical HP after a hit. Only "did not receive" includes all three.
+void pink_predicate(const Roster& pool, int move, int term, int fallback, bool explicit_only) {
+    for (int guard : {1, 2, 3}) {
+        Trial b(pool, neutral_id);
+        b.large_target(1,1200);
+        equip(b,move,0,0,term);
+        if (term == 1668) b.pet(1).skills[0].pp -= 2;
+        if (term == 1737) b.pet().skills[1].pp -= 2;
+        if (term == 2174) b.pet(1).skills[0].pp = 0;
+        if (guard == 1) b.pet(1).hood_bank_.add(0, 2000, 777, 0);
+        if (guard == 2) b.c.register_pink_damage_effect(PinkDamagePhase::REDUCE_EXTRA, 1,
+            [](BattleContext* c,int side) {
+                if (c->resolvedPink.target == side) c->resolvedPink.final = 0;
+            });
+        if (guard == 3) b.c.grant_immunity(1,ImmunityType::PINK_DAMAGE,coverage_all());
+        b.turn(0);
+        const int red = b.pet().skills[0].power > 0 ? b.c.resolvedDamage.final : 0;
+        const int extra = explicit_only && guard != 3 ? 0 : fallback;
+        require(b.hp(1) == 1200 - red - extra,
+                std::to_string(move) + " guard " + std::to_string(guard) + " hp " + std::to_string(b.hp(1))
+                + " red " + std::to_string(red) + " expected extra " + std::to_string(extra));
+    }
+}
+
+// Official fixes 002, 003, 006. Interrupt a real skill with a lethal reaction,
+// after its attack packet but before the confirmed-defeat gate.
+void active_recovery_window(const Roster& pool, int term, int down) {
+    Trial b(pool, neutral_id);
+    b.large_target(0, 1200);
+    b.large_target(1, 1200);
+    if (term == 2630) {
+        equip(b, 38663, 0, 0, term);
+    } else {
+        equip(b, term == 927 ? 29412 : 37513, 1, 0, term);
+        b.turn(1);
+        b.pet(1).hp = b.max_hp(1);
+    }
+    b.pet().hp = 100;
+    b.pet().skills[0].must_hit = true;
+    int red = -1;
+    b.c.event_center_.register_watcher(EventType::EVENT_ATTACK_RESOLVED, 0, 0, 0, false,
+        [&](BattleContext* ctx, const BattleEvent& e) {
+            if (e.actor != 0) return;
+            red = ctx->resolvedDamage.final;
+            if (down & 1) ctx->getPet(0).hp = 0;
+            if (down & 2) ctx->getPet(1).hp = 0;
+        }, WatcherScope::TEAM);
+    b.turn(0);
+    const int credit = term == 927 ? 600 : term == 1674 ? 400 : red;
+    require(red > 0 && red < 1200, "active recovery attack " + std::to_string(red));
+    require(b.hp() == credit + ((down & 1) ? 0 : 100),
+            "active heal " + std::to_string(credit) + " hp " + std::to_string(b.hp()));
+    const int pink = term == 2630 ? 0 : credit;
+    require(b.hp(1) == ((down & 2) ? 0 : 1200 - red - pink),
+            "active heal damage " + std::to_string(b.hp(1)));
+}
+
 // SeerAPI 27437, glossary 313. A slower caster also gets the first tick
 // immediately. The following four casts do not recast the guard.
 void petrified_guard_window(const Roster& pool) {
@@ -813,7 +1421,10 @@ void petrified_guard_damage(const Roster& pool) {
     equip(other, 27020, 0, 0, 1531);
     other.pet(1).hood_bank_.add(0, 300, 777, 0);
     other.turn(0);
-    require(other.hp(1) == 5000, "27437 cover rule leaked to 27020");
+    // 27020's short description says immunity. Its actual 1531 [..,300,0]
+    // uses the same 未受到 condition as 27437, including a full cover.
+    require(other.hp(1) == 4700 && other.pet(1).hood_bank_.total() == 0,
+            "27020 failed to use the detailed 1531 full-cover condition");
 }
 
 void petrified_guard_immunity(const Roster& pool) {
@@ -2764,6 +3375,23 @@ int main(int argc, char** argv) {
         test("730 delayed", boost_ladder);
         test("153 return", drain_return);
         test("615 use", heal_on_cast);
+        test("2079 fifth cap", [](const Roster& p) { sand_fifth_cap(p, false); });
+        test("2079 direct cap", [](const Roster& p) { sand_fifth_cap(p, true); });
+        test("pink 27020", [](const Roster& p) { pink_predicate(p,27020,1531,300,false); });
+        test("pink 27437", [](const Roster& p) { pink_predicate(p,27437,1531,300,false); });
+        test("pink 27549", [](const Roster& p) { pink_predicate(p,27549,1531,300,false); });
+        test("pink 28360", [](const Roster& p) { pink_predicate(p,28360,1531,300,false); });
+        test("pink 1647", [](const Roster& p) { pink_predicate(p,29048,1647,250,true); });
+        test("pink 1674", [](const Roster& p) { pink_predicate(p,37513,1674,300,false); });
+        test("pink 1892", [](const Roster& p) { pink_predicate(p,38421,1892,260,false); });
+        test("pink 1668", [](const Roster& p) { pink_predicate(p,38389,1668,20,false); });
+        test("pink 1737", [](const Roster& p) { pink_predicate(p,36575,1737,60,true); });
+        test("pink 2174", [](const Roster& p) { pink_predicate(p,37319,2174,150,false); });
+        test("2630 active recovery", [](const Roster& p) { active_recovery_window(p, 2630, 1); });
+        test("927 active recovery", [](const Roster& p) { active_recovery_window(p, 927, 1); });
+        test("1674 user at zero", [](const Roster& p) { active_recovery_window(p, 1674, 1); });
+        test("1674 foe at zero", [](const Roster& p) { active_recovery_window(p, 1674, 2); });
+        test("1674 both at zero", [](const Roster& p) { active_recovery_window(p, 1674, 3); });
         test("759 clear", cleanse_penalty);
         test("915 dispel", cleanse_react);
         test("historical 801", levels);
@@ -2793,6 +3421,38 @@ int main(int argc, char** argv) {
         test("2476 fifth gap", blade_fifth_gap);
         test("hidden 9", hidden_power);
         test("hidden 1 + 3", hidden_critical);
+        test("combo rounding", combo_rounding);
+        test("combo control", combo_control);
+        test("moon duration", moon_cap);
+        test("470 full HP", [](const Roster& r) { gu_recovery(r, true); });
+        test("470 recovery", [](const Roster& r) { gu_recovery(r, false); });
+        test("1298 true bench debit", true_bench_deduction);
+        test("470 retention", gu_retention);
+        test("true siphon", true_siphon);
+        test("428 non-lethal vs retention", dragon_vs_retention);
+        test("428 after target recovery", dragon_after_heal);
+        test("lethal window SP absorbed", sp_absorbed);
+        test("lethal window SP 5000", [](const Roster& r) { sp_declared(r, 5000); });
+        test("lethal window SP 3467", [](const Roster& r) { sp_declared(r, 3467); });
+        test("lethal window SP 3577", [](const Roster& r) { sp_declared(r, 3577); });
+        test("lethal window SP 4586", [](const Roster& r) { sp_declared(r, 4586); });
+        test("lethal window SP 4648", [](const Roster& r) { sp_declared(r, 4648); });
+        test("lethal window 753", [](const Roster& r) { lethal_window(r, 5000); });
+        test("lethal window 782", [](const Roster& r) { lethal_window(r, 3467); });
+        test("moon pool prohibition", [](const Roster& r) { pooled_attach_ban(r, 3432); });
+        test("wood pool prohibition", [](const Roster& r) { pooled_attach_ban(r, 4930); });
+        test("moon prohibition", [](const Roster& r) { attach_ban(r, 3432); });
+        test("wood prohibition", [](const Roster& r) { attach_ban(r, 4930); });
+        test("priority without duel", priority_without_duel);
+        test("922 last positive", light_last_positive);
+        test("Shenliu departure", shenliu_departure);
+        test("Shenliu elements", shenliu_elements);
+        test("Shenliu rites", shenliu_rites);
+        test("Shenliu bench", shenliu_bench);
+        test("Shenliu interrupted rescue", shenliu_interrupted_rescue);
+        test("Shenliu vs Viers", [](const Roster& r) { shenliu_targeting(r, 4000); });
+        test("Shenliu vs armor", [](const Roster& r) { shenliu_targeting(r, 4930); });
+        test("Shenliu boundaries", shenliu_boundaries);
         return failed ? 1 : 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

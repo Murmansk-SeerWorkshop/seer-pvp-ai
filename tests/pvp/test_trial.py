@@ -1,4 +1,4 @@
-"""Coverage and isolation of the 241-pet catalogue and its original 120-pet comparison set."""
+"""Coverage and isolation of the 242-pet catalogue and its original 120-pet comparison set."""
 import json
 import unittest
 from unittest.mock import patch
@@ -570,7 +570,7 @@ class TrialPool(unittest.TestCase):
         with self.assertRaises(ValueError):
             Unit(4586, 0, 0)
         self.assertEqual(len(data()), 24)
-        self.assertEqual(len(data(experimental=True)), 241)
+        self.assertEqual(len(data(experimental=True)), 242)
         self.assertEqual(set(data()), set(DEFAULT))
         self.assertNotIn(4586, DEFAULT)
 
@@ -580,7 +580,7 @@ class TrialPool(unittest.TestCase):
         pool = data(experimental=True)
         self.assertEqual(list(pool)[:len(chart)], [r['id'] for r in chart])
         self.assertEqual(set(pool), set(map(int, table['pets'])))
-        self.assertEqual(sum(len(p['souls']) for p in pool.values()), 301)
+        self.assertEqual(sum(len(p['souls']) for p in pool.values()), 302)
         self.assertFalse(set(combat()['skills']) & set(table['skills']))
         known = set()
         for uid, row in pool.items():
@@ -600,7 +600,7 @@ class TrialPool(unittest.TestCase):
                 for eid, _ in raw:
                     self.assertIn(trigger_tag(eid), ('iconHit', 'iconInherent', 'iconComp', 'unmarked'))
                 self.assertEqual(bool(skill_note(uid, sid)), bool(skill_detail(uid, sid)))
-        self.assertEqual(len(known), 3668)
+        self.assertEqual(len(known), 3685)
         self.assertIn('冲突', explain('skill', 38236))
         with self.assertRaises(ValueError):
             skill(4861, 38236, experimental=True)

@@ -35,7 +35,7 @@ def check(exe):
         ask(request, lambda r: r.get("ok") is False and bool(r.get("error")))
 
     ask({"op": "info"}, lambda r: r == {"ok": True, "protocol": 1, "backend": "astra-sbs"})
-    ask({"op": "catalog"}, lambda r: r["ok"] and not r["reasons"] and len(set(r["eligible"])) == 241 and 12 not in r["eligible"])
+    ask({"op": "catalog"}, lambda r: r["ok"] and not r["reasons"] and len(set(r["eligible"])) == 242 and 4982 in r["eligible"] and 12 not in r["eligible"])
     reject(CAST)
     ask(START)
     reject(dict(START, teams=[LEFT, [RIGHT[0]] * 6]))
@@ -160,7 +160,7 @@ def check(exe):
     for index, (test, reply) in enumerate(zip(checks, results)):
         require(test(reply), (index, requests[index][:100], reply))
     require(results[first] == results[first + 2], "invalid commands affected the next turn")
-    print(f"Verified {len(results)} JSONL responses and 241 catalog entries")
+    print(f"Verified {len(results)} JSONL responses and 242 catalog entries")
 
 
 def sweep(exe):
@@ -177,7 +177,7 @@ def sweep(exe):
         return replies
 
     ids = rows([dict(op="catalog")])[0]["eligible"]
-    require(len(set(ids)) == 241, "incomplete catalog")
+    require(len(set(ids)) == 242, "incomplete catalog")
     starts = []
     for uid in ids:
         for side in (0, 1):
@@ -200,7 +200,7 @@ def sweep(exe):
                 pair = [WAIT, WAIT]
                 pair[side] = move
                 tape.extend((request, dict(op="step", actions=pair)))
-    require(len(tape) == 2 * 2404, f"unexpected number of openings {len(tape) // 2}")
+    require(len(tape) == 2 * 2414, f"unexpected number of openings {len(tape) // 2}")
     after = rows(tape)[1::2]
     for state in after:
         require(state["phase"] in {"turn", "replace", "done"}, state)

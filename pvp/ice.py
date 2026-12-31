@@ -67,6 +67,12 @@ def battle_end(b, u, v):
             b.note(v, '解除' + k)
 
 
+def _extend_moon(b, side, turns):
+    party = b.party[side]
+    until = max(party.get('没夜之月', 0), b.turn) + turns
+    party['没夜之月'] = min(b.turn + 5, until) if b.rules_version >= 15 else until
+
+
 def end(b, u, v):
     if u.soul == 748:
         if u.hp*2 > u.maxhp:
@@ -79,9 +85,9 @@ def end(b, u, v):
     if len(u.status) != len(v.status):
         n = b.cleanse(u)
         if n:
-            party = b.party[v.side]
-            party['没夜之月'] = max(party.get('没夜之月', 0), b.turn) + n*2
-            b.note(v, f'没夜之月延长 {n*2} 回合')
+            _extend_moon(b, v.side, n * 2)
+            b.note(v, f"没夜之月剩余 {b.party[v.side]['没夜之月'] - b.turn} 回合"
+                   if b.rules_version >= 15 else f'没夜之月延长 {n*2} 回合')
 
 
 def hit(b, c):
@@ -102,8 +108,7 @@ def hit(b, c):
             if d:
                 b.inflict(u, v, status_name(fear), chance=fear_chance/100)
             if not (a or d):
-                party = b.party[v.side]
-                party['没夜之月'] = max(party.get('没夜之月', 0), b.turn) + 1 + u.memory['弥沦之镜']
+                _extend_moon(b, v.side, 1 + u.memory['弥沦之镜'])
                 b.note(v, '被附加没夜之月')
     elif sid == 25652:
         u.give('弹控', params(25652, 191)[0], missed_window=v.acted)

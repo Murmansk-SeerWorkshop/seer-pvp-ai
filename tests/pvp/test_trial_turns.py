@@ -49,6 +49,15 @@ class AlternateClocks(unittest.TestCase):
         self.assertEqual(v.hp, 1)
         self.assertEqual(v.memory['诡符'], 4)
 
+    def test_229_switch_uses_true_damage_with_a_one_hp_floor(self):
+        b, _, v = battle(4535)
+        b.set_hp(v, 37, '消耗')
+        v.memory['诡符'] = 1
+        b.switch(1, 1)
+        self.assertEqual(v.hp, 1)
+        packets = [e for e in b.ledger.report(b)['events'] if e['kind'] == '真实']
+        self.assertEqual([e['loss'] for e in packets], [36])
+
     def test_pandora_success_locks_negative_stages_until_departure(self):
         b, u, v = battle(3396)
         self.assertTrue(v.down)

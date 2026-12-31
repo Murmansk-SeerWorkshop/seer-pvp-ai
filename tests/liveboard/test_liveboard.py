@@ -27,6 +27,16 @@ def fixture():
 
 
 class ScreenRead(unittest.TestCase):
+    def test_shenliu_name_and_skill_vocabulary(self):
+        actor = reader.read_pet('神流')
+        self.assertEqual((actor['name'], actor['id'], actor['element'], actor['source']),
+                         ('神流', 4982, '远古超能', 'ocr'))
+        self.assertEqual(reader.read_pet('Lv100神流')['id'], 4982)
+        self.assertEqual(reader.read_banner('enemy', ['神烬讨邪'], '神流')['source'], 'ocr')
+        move = reader.read_skill(5, '拉卡伊神话', '', '神流')
+        self.assertEqual((move['source'], move['power'], move['pp']), ('ocr', 160, None))
+        self.assertNotEqual(reader.read_skill(1, '拉卡伊神话', '', '神流')['source'], 'ocr')
+
     def test_banner_uses_only_actor_and_text_including_short_fifth_and_follow_up(self):
         for owner,title in [('天奔流·东辉','静默'),('天奔流·东辉','狂浪之心'),
                             ('帝皇之戎','钺·破夜黎明'),('圣光莫妮卡','王·再见桃花源'),

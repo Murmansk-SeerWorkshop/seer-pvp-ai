@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <utils/sbs_rand.h>
 #include "foe_bound.h"
@@ -345,9 +346,9 @@ EffectResult effect_1892_tick(BattleContext* ctx, const EffectArgs& args) {
     if (ctx->getPet(owner).hp * denom < max_hp_of(ctx, owner)) {
         drain *= 2;   // 自身体力低于 1/denom → 吸取翻倍
     }
-    // 「未受到固定伤害」看伤害免疫的判定（术语一），护罩吃完不算免疫。
+    // 1892 未受到固定伤害，包含护罩全部吸收。
     const auto taken = absorb_hp::take(ctx, owner, target, drain, DamageKind::FIXED);
-    if (taken.immune && true_dmg > 0 && ctx->getPet(target).hp > 0 && g_core->deal_true_damage) {
+    if (taken.unreceived && true_dmg > 0 && ctx->getPet(target).hp > 0 && g_core->deal_true_damage) {
         g_core->deal_true_damage(ctx, target, true_dmg, owner);
     }
     return EffectResult::kOk;

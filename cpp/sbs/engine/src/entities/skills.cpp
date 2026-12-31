@@ -2,6 +2,7 @@
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <astra_outfit_effects.h>
 #include <effects/add11_anomaly.h>
+#include <astra_shenliu.h>
 #include <entities/skills.h>
 #include <numerical-calculation/calculation.h>   // checked_pct_mul（乘区溢出响亮报错）
 
@@ -90,6 +91,7 @@ State effect_register_state(int effect_id) {
                     // 该桶排在 resolve_skill_execution（威力视图已物化）之后、
                     // 睡眠清除钩子之前，条件与威力写入都还赶得上。
             return State::BATTLE_FIRST_ON_SKILL_HIT;
+        case 2652:
         case 2397:  // 王·天衍星霜 "击败对手时转移宙变之殢"：击败对手后时点（1960 同款）
         case 865:   // 重生之翼·无上天命剑 "击败对手则获得{0}层神耀能量"：击败与否在
                     // "击败对手后"时点才可知；归因读 pet 槽 kWingKillRoundKey
@@ -173,6 +175,8 @@ State effect_register_state(int effect_id) {
         case 2090:  // ·均：附加双方体力上限差值50%的次元·龙系伤害，自身体力上限高于对手时
                     //       额外吸取对手第五技能剩余的PP值，低于对手时附加伤害翻倍
             return State::BATTLE_FIRST_EXTRA_ACTION;
+        case 2640: case 2641: case 2651:
+            return State::BATTLE_FIRST_AFTER_ACTION;
         case 1218:  // 神忏福音之章 "未击败对手则下{0}回合自身先制+{1}"：
                     // "未击败"要在**伤害落地之后**判（1307 同款，官方 idx=401 第 6 条把
                     // "未击败/击败"收纳在同一时点）→ 同 1307/2105 归位 AFTER_ACTION
@@ -237,6 +241,7 @@ EffectResult effect_apply_base_priority(BattleContext* ctx, const EffectArgs& ar
  */
 SkillExecResult default_branch_for_effect(int effect_id) {
     switch (effect_id) {
+        case 2649:
         case 1803:  // 技能无效时回血并封属，只响应本次技能。
         case 2006:
         case 2501:
@@ -318,6 +323,7 @@ Skills::PenetrationFlags penetration_flags_for_effect(int effect_id) {
             flags.ignore_damage_limit = true;
             flags.level = 1;
             break;
+        case 2649:
         case 699:  // 无视攻击免疫效果
             flags.ignore_attack_immunity = true;
             flags.level = 1;
@@ -794,7 +800,7 @@ bool Skills::skill_usable(const BattleContext* ctx, int owner) const {
     }
 
     // PP=0：魂印 ignore_pp 信号（无为觉者 2260 等）→ 可选
-    if (ctx && owner >= 0 && owner <= 1 && ctx->ignore_pp[owner]) {
+    if (ctx && owner >= 0 && owner <= 1 && (ctx->ignore_pp[owner] || shenliu::free_pp(ctx,owner))) {
         return true;
     }
 
@@ -821,7 +827,7 @@ SkillSelectionResult Skills::query_selectable(const BattleContext* ctx, int owne
     }
     if (pp == 0) {
         // PP=0：魂印 ignore_pp 信号优先；否则需 active 的 IgnorePP 效果（且无 ForceRespectPP 覆盖）
-        if (ctx && owner >= 0 && owner <= 1 && ctx->ignore_pp[owner]) {
+        if (ctx && owner >= 0 && owner <= 1 && (ctx->ignore_pp[owner] || shenliu::free_pp(ctx,owner))) {
             return SkillSelectionResult::SELECTABLE;
         }
         bool hasIgnorePPEffect = false;
@@ -1307,6 +1313,7 @@ std::pair<SkillExecResult, SkillResolutionFlags> Skills::execute(BattleContext* 
     // target = 对方；used_attribute 标记属性技（消费方：神离之始 469 一族）。
     // skill_id/skill_name（2026-10-04 显示面线）：前端事件带要显示"谁用了哪个技能"。
     {
+        shenliu::on_use(ctx,owner,id);
         BattleEvent used_ev{EventType::EVENT_SKILL_USED, owner, ctx->opponent(owner)};
         used_ev.used_attribute = (type == SkillType::Attribute);
         used_ev.skill_id = id;
@@ -1315,7 +1322,13 @@ std::pair<SkillExecResult, SkillResolutionFlags> Skills::execute(BattleContext* 
     }
 
     // 执行期可用性判定（统一走 query_usage：miss + 封属性/封攻击/命中失效）
+    const int foe = 1-owner;
+    const auto dodge = ctx->ws.dodge_rate[foe];
+    const bool god_dodge = type != SkillType::Attribute &&
+        shenliu::window(ctx,foe,shenliu::dodge_until,shenliu::dodge_epoch);
+    if (god_dodge) ctx->ws.dodge_rate[foe] = 1.0f;
     const SkillUsageResult usage = query_usage(ctx, owner);
+    if (god_dodge) ctx->ws.dodge_rate[foe] = dodge;
     if (!ctx->active_suits[owner].empty() || !ctx->active_suits[1-owner].empty()) {
         auto& field = ctx->getPet(owner).on_stage_storage;
         if (usage == SkillUsageResult::MISS) field[astra_outfits::missed] = true;
@@ -1387,7 +1400,7 @@ void Skills::register_branch(BattleContext* ctx, int owner, SkillExecResult resu
 
     for (const SkillEffectNode& node : it->second) {
         // 希拓篇 M1-3、D1-3-1-：2126 只在技能被拦截时反制，闪避不触发焚烬。
-        if (usage == SkillUsageResult::MISS && node.effect.id == 2126) continue;
+        if (usage == SkillUsageResult::MISS && (node.effect.id == 2126 || node.effect.id == 2649)) continue;
         Effect effect = node.effect;
         bind_participants(effect, owner);
         if (!effect.logic) continue;

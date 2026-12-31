@@ -1,13 +1,21 @@
 """Shared state transitions. Keep ability stages, ailments, counters and timed effects separate."""
+from dataclasses import dataclass
+
 from .catalog import STAGES, NAMES, effectiveness, parts
 from .state import WEAK, bind_faith, is_control
 from .terms import status_name
-from . import equipment as gear
+from . import equipment as gear, shenliu
 from . import conditions, entry_fields, passives, poluo, registry, soul_arrivals, trial_passives as trial, soul_group_b_special as team_rules
 
 STAGE_NAME = {**NAMES, 'acc': '命中'}
 _SACRIFICE_ARGS = {574: (), 753: (5,), 754: (2,)}
 _DIRECT_DEBITS = frozenset(('扣除体力', '直接扣除', '汲取'))
+
+
+@dataclass(slots=True)
+class _PinkReceipt:
+    # Default False also covers attempts vetoed before a packet was issued.
+    unreceived: bool = False
 
 
 class Effects:
@@ -347,7 +355,9 @@ class Effects:
         return (self.experimental and self.rules_version >= 11
                 and self.party[u.side].get('四杀鬼囹', 0) >= self.turn)
 
-    def inflict(self, src, dst, status, turns=1, chance=1, *, reflected=False, later=False, from_field=False):
+    def inflict(self, src, dst, status, turns=1, chance=1, *, reflected=False, later=False,
+                from_field=False, on_trigger=None):
+        """on_trigger runs once the adjusted probability passes, before immunity or resistance."""
         if not dst.hp:
             return False
         if self.ghost_prison(src):
@@ -356,17 +366,19 @@ class Effects:
             if (src.temp['限制攻效'] or self.party[src.side].get('圣语空心', 0) >= self.turn
                     or (self.experimental and src.temp['属性招禁异常'] and src is self.enemy(dst))):
                 return False
+            if self.rules_version >= 15 and passives.blocks_incoming_status(self, src, dst, status, chance):
+                return False
             src.attempts.append((status, turns))
             if self.experimental and self.rules_version >= 5:
                 trial.status_attempt(self, src, dst, status, chance)
             if (self.rules_version >= 11 and dst.soul == 2058 and self.experimental
                     and dst is self.enemy(src) and src is self.enemy(dst)):
-                applied = self._apply_status(src, dst, status, turns, chance, reflected, later, from_field)
+                applied = self._apply_status(src, dst, status, turns, chance, reflected, later, from_field, on_trigger)
                 trial.invoke(self, dst, 'after_attempt', chance)
                 return applied
-        return self._apply_status(src, dst, status, turns, chance, reflected, later, from_field)
+        return self._apply_status(src, dst, status, turns, chance, reflected, later, from_field, on_trigger)
 
-    def _apply_status(self, src, dst, status, turns, chance, reflected, later, from_field):
+    def _apply_status(self, src, dst, status, turns, chance, reflected, later, from_field, on_trigger):
         if (self.rules_version >= 11 and chance <= .5 and self.party[src.side].get('寒月')):
             return False
         if self.rules_version >= 11 and status == '诅咒' and src is not dst:
@@ -379,10 +391,12 @@ class Effects:
             return False
         if not self.chance(chance):
             return False
+        if on_trigger is not None:
+            on_trigger()
         if passives.absorb(self, dst, '异常'):
             return False
         if src is not dst:
-            if passives.blocks_incoming_status(self, src, dst, status):
+            if self.rules_version < 15 and passives.blocks_incoming_status(self, src, dst, status):
                 return False
             as_status = team_rules.reflect_as(self, dst, src, status) if self.experimental else None
             if (as_status or dst.value('弹控') or dst.value('余晖弹控') or dst.spend('反弹异常')
@@ -579,6 +593,15 @@ class Effects:
     def heal(self, u, n, *, skill=True):
         return self._recover(u, n, skill=skill)
 
+    def pending_cast_valid(self, c):
+        """002/003/006 allow a zero-HP participant until defeat is registered."""
+        u, v = c.user, c.target
+        return (self.rules_version >= 15 and not self.done and not self.pending and not c.bonus
+                and u is self.front(u.side) and v is self.enemy(u)
+                and u.entries == c.user_entry and v.entries == c.target_entry
+                and not any(p.out or p.temp['已判被击败'] or p.temp['主动退场'] or p.memory['消逝']
+                            for p in (u, v)))
+
     def heal_with_damage(self, u, v, n, *, attach=True):
         """Recovery-first clauses only. A drain has the opposite dependency."""
         gained = self.heal(u, n)
@@ -688,6 +711,17 @@ class Effects:
             self.note(u, f'恢复 {u.hp-before} 点体力')
         return u.hp-before
 
+    def siphon_hp(self, u, v, amount, *, reason='', legacy_kind='汲取'):
+        """Debit only. The effect decides who receives HP and when."""
+        before = v.hp
+        if self.rules_version < 15:
+            self.set_hp(v, max(0, before - amount), legacy_kind, src=u, reason=reason)
+            return before - v.hp
+        # 2025-04-11 update, glossary 404 and 470. Unlike ordinary 吸取,
+        # 汲取 uses true damage. Credit neither prevented HP nor a chain reaction.
+        loss = self.damage(u, v, amount, '真实', reason=reason or '汲取')
+        return min(loss, max(0, before - v.hp))
+
     def drain(self, u, v, n, kind='百分比', *, skill=True):
         loss = self.damage(u, v, n, kind)
         self.heal(u, loss, skill=skill)
@@ -790,7 +824,8 @@ class Effects:
         element = ''.join(parts(element.replace('•', '·')))
         factor = effectiveness(element, dst.element)
         formula = dict(element=element, base=amount, factor=factor)
-        return self._packet(src, dst, int(amount*factor), '属性', review_cast, False, reason, formula)
+        return self._packet(src, dst, int(amount*factor), '属性', review_cast, False, reason,
+                            formula, attribute_factor=factor)
 
     def damage(self, src, dst, amount, kind, *, cast=None, reflected=False, reason=''):
         """Return damage credited before survival effects. The ledger also reports net HP."""
@@ -798,13 +833,27 @@ class Effects:
             raise ValueError('属性伤害须通过 element_damage 提供系别')
         return self._packet(src, dst, max(0, int(amount)), kind, cast, reflected, reason)
 
-    def _packet(self, src, dst, amount, kind, cast, reflected, reason, formula=None):
+    def pink_result(self, src, dst, amount, kind='百分比', *, drain=False):
+        """Return credited loss and 未受到 for this packet, even during nested hits."""
+        if kind not in ('固定', '百分比'):
+            raise ValueError('未受到粉伤仅适用于固定或百分比伤害')
+        if self.rules_version < 15:
+            loss = (self.drain if drain else self.damage)(src, dst, amount, kind)
+            return loss, not loss
+        receipt = _PinkReceipt()
+        loss = self._packet(src, dst, max(0, int(amount)), kind, None, False, '', receipt=receipt)
+        if drain:
+            self.heal(src, loss)
+        return loss, receipt.unreceived
+
+    def _packet(self, src, dst, amount, kind, cast, reflected, reason, formula=None, *, receipt=None, attribute_factor=None):
         if self.ledger is None:
-            return self._damage(src, dst, amount, kind, cast, reflected)
+            return self._damage(src, dst, amount, kind, cast, reflected, receipt=receipt,
+                                attribute_factor=attribute_factor)
         event = self.ledger.begin(self, src, dst, kind, amount, cast=cast, reason=reason)
         if formula is not None:
             event['formula'] = formula
-        loss = self._damage(src, dst, amount, kind, cast, reflected, event)
+        loss = self._damage(src, dst, amount, kind, cast, reflected, event, receipt, attribute_factor)
         self.ledger.end(event, dst, loss=loss)
         return loss
 
@@ -826,7 +875,7 @@ class Effects:
         divisor = (20000 if tangled else 10000) * (2 if black else 1)
         return amount * kept * (40 if fear else 100) // divisor
 
-    def _damage(self, src, dst, amount, kind, cast, reflected, event=None):
+    def _damage(self, src, dst, amount, kind, cast, reflected, event=None, receipt=None, attribute_factor=None):
         silent = cast and cast.bonus
         if not amount or not dst.hp:
             if event:
@@ -850,6 +899,10 @@ class Effects:
                     event['reason'] = '臣服'
                 self.note(src, f'臣服使{kind}伤害归零')
                 return 0
+            # Reference 061. Immunity, conversion, reduction to zero and
+            # complete absorption qualify only after the source can deal pink.
+            if receipt is not None and kind in ('固定', '百分比') and not src.value('禁粉伤'):
+                receipt.unreceived = True
             exposed = kind == '攻击' and self.attack_immunity_disabled(dst)
             if self.rules_version >= 11 and dst.soul == 875 and kind == '攻击' and not exposed:
                 from .soul_scales import absorb as royal_scale
@@ -911,10 +964,19 @@ class Effects:
                 amount = registry.incoming_damage(self, dst, kind, amount, cast)
                 if self.experimental and self.rules_version >= 5:
                     amount = trial.team_cap(self, src, dst, kind, amount, cast)
+                recovery = 0
+                if (self.rules_version >= 15 and dst.uid == 4354 and attribute_factor is not None
+                        and not src.value('穿限') and not passives.ignores_caps(cast)
+                        and not getattr(cast, 'uncapped', False)):
+                    from .sand import attribute_cap
+                    amount, recovery = attribute_cap(dst, src, amount, attribute_factor)
                 if event:
                     event['adjusted'] = amount
                 amount = passives.share_damage(self, dst, amount, event)
-                return self._lose_hp(src, dst, amount, kind, cast, silent, event, reflected)
+                loss = self._lose_hp(src, dst, amount, kind, cast, silent, event, reflected)
+                if recovery and dst.hp and dst is self.front(dst.side):
+                    self.heal(dst, recovery, skill=False)
+                return loss
             if self.experimental and self.rules_version >= 11 and kind in ('攻击', '固定', '百分比'):
                 if dst.memory['致命裂痕']:
                     amount = amount*5//4
@@ -964,6 +1026,8 @@ class Effects:
                 if dst.temp['影翼粉伤减免']:
                     amount = amount * (100-dst.temp['影翼粉伤减免']) // 100
                 amount = passives.reduce_extra_damage(self, dst, kind, amount)
+                if self.rules_version >= 14 and kind in ('固定', '百分比') and dst.value('神烬减伤'):
+                    amount = amount*2//3
                 if self.rules_version >= 5 and dst.trial_only and amount > 0 and not silent:
                     reduced = self.trigger('before_extra_damage', dst, kind, amount)
                     if reduced is not None:
@@ -984,6 +1048,9 @@ class Effects:
                 ignore = cast.ignore_reduction if cast else 0
                 ceiling = .3 if src.temp['减伤上限'] else 1
                 ordinary, extra = passives.attack_reductions(self, dst, cast)
+                if self.rules_version >= 14 and self.experimental:
+                    ordinary += .5 if dst.value('神海减伤') else 0
+                    extra += shenliu.harmony(self, dst, cast)
                 if dst.suit == 447:
                     ordinary += .2 if dst.hp * 2 < dst.maxhp else .1
                 if self.rules_version >= 6 and dst.soul == 2153:
@@ -1101,6 +1168,9 @@ class Effects:
             amount = min(amount, dst.hp - 1)
         else:
             registry.incoming_damage(self, dst, kind, amount, cast)
+        # A hit reaching retention or immediate recovery has already landed.
+        if receipt is not None and amount > 0:
+            receipt.unreceived = False
         return self._lose_hp(src, dst, amount, kind, cast, silent, event, reflected)
 
     def _lose_hp(self, src, dst, amount, kind, cast, silent, event, reflected=False):
@@ -1109,6 +1179,9 @@ class Effects:
         amount = max(0, int(amount))
         if kind == '攻击' and getattr(cast, 'mercy', False):
             amount = min(amount, max(0, dst.hp-1))
+        # 363 / 428. Compare after shields and sharing, before a passive
+        # leaves the recipient at one HP. The final debit can look nonlethal.
+        lethal = amount >= dst.hp > 0
         if self.rules_version >= 5 and dst.trial_only and not silent:
             amount = trial.pending(self, dst, kind, amount, cast, event)
         if self.rules_version >= 6 and not silent and self.experimental and dst.marks.get('谋死'):
@@ -1171,10 +1244,15 @@ class Effects:
             self.note(dst, f'{kind}伤害 -{loss}，剩余 {dst.hp}/{dst.maxhp}')
             if not silent:
                 if self.experimental and self.rules_version >= 5:
-                    trial.before_survival(self, src, dst, kind, loss, cast)
+                    trial.before_survival(self, src, dst, kind, loss, cast, lethal=lethal)
                 passives.survive_damage(self, dst)
                 if self.experimental and self.rules_version >= 5:
                     trial.after_survival(self, dst, kind, loss)
+                    if self.rules_version >= 14:
+                        if not dst.hp:
+                            shenliu.survive(self, dst)
+                        if kind == '攻击':
+                            shenliu.polarize(self, src, loss)
             elif not dst.hp:
                 dst.temp['不触发遗愿'] = 1
             if kind == '真实' and not silent and self.experimental and self.rules_version >= 10:

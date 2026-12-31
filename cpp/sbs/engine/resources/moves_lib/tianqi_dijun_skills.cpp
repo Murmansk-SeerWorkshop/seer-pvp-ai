@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <utils/sbs_rand.h>
 #include "add09_carrier.h"
@@ -38,7 +39,7 @@
 //   · 场下扣血的伤害类型按官方措辞分两族（用户 2026-09-20 口径）：
 //     "减少X点体力"（1299/1306）= **真实伤害**（不因抗性减免）→ 走
 //     deal_off_field_true_damage 原语（residue_floor=1 表达"致死时残留1点"）；
-//     "直接扣除"（罚/1298）= 直接扣减（非伤害、无类型）→ 直写 hp + 武心婵保护门 + 钳底 1。
+//     1298 扣体力按 2025-04-11 公告走真伤，保留场下保护与 1 点下限。
 //     场下加血：直写钳上限。
 //   · 821/1299 的"回合数"走官方 InRounds；1304 的"下N回合"走 NextRounds。
 //   · 1315 用"独立掷点 → 本次必暴"表达（会心 1~5 星的独立二次结算口径）。
@@ -164,7 +165,7 @@ EffectResult effect_1298_clear_boost_punish_off_field(BattleContext* ctx,
     ElfPet& pet = ctx->seerRobot[target].elfPets[slot];
     const int dmg = pet_max_hp(pet) / 4;   // 模板明写 1/4（无占位符）
     if (dmg > 0) {
-        pet.hp = std::max(1, pet.hp - dmg);   // "致死时令其残留1点体力"
+        g_core->deal_off_field_true_damage(ctx, target, slot, dmg, self, 1);
     }
     return EffectResult::kOk;
 }

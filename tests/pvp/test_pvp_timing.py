@@ -486,8 +486,8 @@ class TrialDispatch(unittest.TestCase):
             b.verdict(c)
         self.assertTrue(4 <= c.hits <= 6)
         self.assertEqual((c.damage, v.shield, v.charges['攻击转化']), (0, 200, 1))
-        self.assertEqual([e['reason'] for e in b.ledger.report(b)['events'] if e['kind'] == '攻击'],
-                         ['魔君抵挡']*c.hits)
+        attacks = [e for e in b.ledger.report(b)['events'] if e['kind'] == '攻击']
+        self.assertEqual([(e['reason'], e['formula']['hits']) for e in attacks], [('魔君抵挡', c.hits)])
         hit.assert_called_once_with(b, c)
         soul.assert_called_once_with(b, c)
         verdict.assert_called_once_with(b, c, False)

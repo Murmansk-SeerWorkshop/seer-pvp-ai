@@ -561,6 +561,26 @@ _EXTENSIONS = {
 }
 
 
+# SeerAPI ec2cf6bf. Each new occurrence is reviewed against the existing
+# handler, including both stat clauses of 38708 and 38709.
+_SUPPLEMENT = {
+    (29561, 192, (30,)): 'hit',
+    (38708, 593, (0, 2, 15)): 'hit',
+    (38708, 593, (0, 3, 15)): 'hit',
+    (38709, 593, (0, 0, 15)): 'hit',
+    (38709, 593, (0, 1, 15)): 'hit',
+    (38707, 602, (2, 0, 0, 0, 0, 0, -1, -1, 0)): ('hit', 'opponent_use'),
+    (38710, 606, (1,)): 'prepare',
+    (38710, 933, (1,)): 'verdict',
+    (38706, 1147, ()): 'verdict',
+    (29560, 1230, (1, 2)): 'hit',
+    (29553, 1344, (1,)): 'hit',
+    (38696, 1350, (1,)): 'hit',
+    (38711, 1937, (400,)): ('hit', 'leave'),
+    (29552, 2239, (1, 3)): ('hit', 'opponent_use'),
+}
+
+
 def resolve(compile_clause, tags, version, sid, eid, args):
     phases = compile_clause(sid, eid, args)
     if version >= 12 and eid in (1875, 1927, 2282) and phases == ('hit', 'use'):
@@ -576,6 +596,8 @@ def resolve(compile_clause, tags, version, sid, eid, args):
         or eid not in tags
     ):
         return phases
+    if version >= 13 and (sid, eid, args) in _SUPPLEMENT:
+        return _SUPPLEMENT[sid, eid, args]
     if eid == 186 and sid == 31101 and args in ((0, 100, 1), (4, 100, 1)):
         return 'hit'
     row = _EXTENSIONS.get(eid)

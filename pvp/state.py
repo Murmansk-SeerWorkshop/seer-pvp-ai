@@ -8,7 +8,7 @@ from .peak_terms import SOULS
 
 # Shared by Battle and the trial effect compiler. File layout and roster
 # selection are independent of the rules used to resolve each action.
-CURRENT_RULES = 13
+CURRENT_RULES = 15
 
 CONTROL = ('麻痹', '疲惫', '害怕', '睡眠', '石化', '冰封', '感染', '神游', '空定', '焚烬', '诅咒', '瘫痪')
 ATTACHED = {'雷解', '星赐', '星哲', '星赎', '狂暴', '超频', '砥砺', '渐冻',
@@ -365,6 +365,8 @@ class Cast:
     pp_before_use: int | None = field(init=False, default=None)
     evaded: bool = field(init=False, default=False)
     soul_evasion: bool = field(init=False, default=False)
+    combo_control_triggered: bool = field(init=False, default=False)  # 1141, scoped to this cast.
+    xuan_pending_loss: int = field(init=False, default=0)  # 428, before the HP threshold recheck.
 
     user_hp_at_use: int = field(init=False, default=0)
     target_hp_at_use: int = field(init=False, default=0)

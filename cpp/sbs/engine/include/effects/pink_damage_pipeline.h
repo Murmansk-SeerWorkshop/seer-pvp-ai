@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #ifndef PINK_DAMAGE_PIPELINE_H
 #define PINK_DAMAGE_PIPELINE_H
@@ -61,9 +62,12 @@ struct PinkDamageResolved {
     int true_damage = 0;
     // **粉转护罩**：本段改以护罩结算（`PINK_TO_HOOD` 检测点）。**暂无生产者**。
     bool to_hood = false;
+    // 005 / 061: only the immunity phase can establish explicit immunity.
+    // A zero final amount also includes reduction, conversion and full cover.
+    bool explicit_immunity = false;
     // 读法（效果在**自己的 deal_pink_damage 调用返回后**直接查，即时结算 = 结果就在眼前）：
     //   `final > 0`              → 真的受到粉伤了（这一段结算到本体）
-    //   `final <= 0 && absorbed == 0` → 被免疫/抗性/免减挡下（**免疫型**粉转真的判据）
+    //   `explicit_immunity`       → 免疫时点确实拦截了本次粉伤
     //   `absorbed > 0`           → 护罩参与了；`final <= 0` 即"护罩吃光 → 没受到"（**未受到型**）
     //   `raw`                    → 本段原始量（转真按它转）
 };

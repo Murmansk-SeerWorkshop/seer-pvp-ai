@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #ifndef GAIA_WUDAO_RUNTIME_H
 #define GAIA_WUDAO_RUNTIME_H
@@ -115,6 +116,7 @@ constexpr int kGaiaBuWuKey = 990112981;         // 不武计数 int（plugin_sto
                                                // 写（率通道阻塞未实现）②消费）
 
 #include <any>
+#include <astra_shenliu.h>
 #include <map>
 
 // 本地版安全读 int（语义同 soul_lib/moves_lib 各自 common.h 的 any_int_or：
@@ -301,6 +303,7 @@ inline bool gaia_bench_target_locked(const BattleContext* ctx, int target_side) 
     if (!ctx || target_side < 0 || target_side > 1) {
         return false;
     }
+    if (shenliu::blocked(ctx)) return true;
     const int stamp = gaia_side_int(ctx, target_side, kGaiaShield2574Key);
     return stamp != 0 && stamp == ctx->roundCount + 1;
 }

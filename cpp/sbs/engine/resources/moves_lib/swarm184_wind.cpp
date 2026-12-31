@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // 38186 诉与孤风。百分比吸取按应吸回复，汲取同萨特篇 M2-4，按实际真伤回。
 #include "common.h"
 #include "../absorb.h"
@@ -17,10 +18,7 @@ EffectResult windDrain(BattleContext* ctx, const EffectArgs& a) {
         p.shield_bank_.clear();
         p.hood_bank_.clear();
         ctx->event_center_.emit(BattleEvent{EventType::EVENT_SHIELD_BROKEN,s,s,removed});
-        const int before=target.hp;
-        g_core->deal_true_damage(ctx,t,amount,s);
-        const int lost=before-std::max(0,target.hp);
-        if (lost>0) g_core->heal_amount(ctx,s,lost);
+        absorb_hp::siphon(ctx, s, t, amount);
     }
     return EffectResult::kOk;
 }

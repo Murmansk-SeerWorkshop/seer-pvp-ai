@@ -5,7 +5,7 @@ REPLAY_FILES = (
     'games.json', 'pairs.jsonl', 'panels.jsonl', 'sources.json', 'turns.jsonl', 'unverified_strips.jsonl',
 )
 ASSETS = (
-    'LICENSE', 'data/roster/名单.csv', 'data/roster/expansion.json', 'data/rules/draft/peak_pool.json',
+    'LICENSE', 'data/roster/名单.csv', 'data/roster/expansion.json', 'data/roster/supplement.json', 'data/rules/draft/peak_pool.json',
     *('liveboard/web/' + file for file in (
         'index.html', 'app.js', 'mark.svg', 'model.js', 'style.css', 'vision.js')),
     *('data/roster/ranked120/' + file for file in (

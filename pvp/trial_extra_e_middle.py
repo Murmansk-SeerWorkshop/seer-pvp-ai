@@ -71,12 +71,13 @@ def hit(b, c, eid, args):
     if eid == 1273 and u.hp == u.maxhp:
         return bool(b.damage(u, v, u.maxhp//args[0], '百分比'))
     if eid == 1298 and b.clear_stages(v):
-        # Direct HP loss, not percentage damage. Keep bench protection and
-        # the ledger on the engine path even at the one-HP floor.
         slots = b.choices(v.side)
         if slots:
             target = b.teams[v.side][b.rng.choice(slots)]
-            b.set_hp(target, max(1, target.hp-target.maxhp//4), '扣除体力', src=u)
+            if b.rules_version >= 15:
+                b.damage(u, target, target.maxhp // 4, '真实', reason='消强扣除场下体力')
+            else:
+                b.set_hp(target, max(1, target.hp-target.maxhp//4), '扣除体力', src=u)
         return True
     if eid == 1316 and c.first:
         return b.change(u, args[1], b.rng.sample(STAGES, args[0]))
