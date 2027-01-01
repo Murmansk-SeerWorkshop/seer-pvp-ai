@@ -222,7 +222,8 @@ static ApplyAnomalyResult apply_anomaly_impl(BattleContext* ctx,
                                              int reflect_depth,
                                              AnomalyChannel channel,
                                              int chance_pct,
-                                             ChanceSource source, bool pooled = false) {
+                                             ChanceSource source, bool pooled = false,
+                                             bool ignore_resistance = false) {
     // 古早施加对现代免疫/弹控不可见 → 查询时按层级过滤（-1 = 不限层级）。
     // Raw（遗留裸施加）不做任何检测：免疫/抗性/转化/弹控全部跳过。
     const int tier_filter =
@@ -415,7 +416,7 @@ static ApplyAnomalyResult apply_anomaly_impl(BattleContext* ctx,
     // 仅跳过抗性判定，前面的免疫与后面的异常转化照旧。
     const bool light = astra_outfits::wearing(ctx, target, 476);
     int effective_resistance = light ? 100 : 0;
-    if (channel == AnomalyChannel::Modern && reflect_depth == 0 && !attach_pierced
+    if (channel == AnomalyChannel::Modern && reflect_depth == 0 && !attach_pierced && !ignore_resistance
         && !is_subsidiary_abnormal_status(static_cast<AbnormalStatusId>(anomaly_id))
         && (light ? light_resists(pet.resistance, anomaly_id) : pet.resistance.isResistantTo(
                anomaly_id,
@@ -545,6 +546,14 @@ static ApplyAnomalyResult apply_anomaly_impl(BattleContext* ctx,
 }
 
 // 公开入口：现代施加（reflect_depth=0）。
+ApplyAnomalyResult apply_anomaly_no_resist(BattleContext* ctx, int target, int anomaly_id,
+                                           int duration_rounds, int actor, int chance_pct,
+                                           ChanceSource source) {
+    return apply_anomaly_impl(ctx, target, anomaly_id, duration_rounds, actor,
+                              0, AnomalyChannel::Modern, chance_pct, source,
+                              /*pooled=*/false, /*ignore_resistance=*/true);
+}
+
 ApplyAnomalyResult apply_anomaly(BattleContext* ctx,
                                  int target,
                                  int anomaly_id,

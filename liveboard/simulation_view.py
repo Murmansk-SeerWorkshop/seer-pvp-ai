@@ -228,8 +228,9 @@ class Playback(QDialog):
         self.timeline = Timeline(demo() if mode == 'demo' else self.original)
         self.auto = mode == 'auto'
         b = self.timeline.match.battle
-        notice = '试验池  ·  未实现项跳过' if b.experimental else '标准池'
-        self.notice.setText(f'规则 {b.rules_version}   /   {notice}')
+        from pvp.text_session import engine_label
+        notice = '试验池  ·  部分效果待核' if b.experimental else '标准池'
+        self.notice.setText(f'{engine_label(b)}   /   {notice}')
         self.hint.setText('每次取双方合法动作首项，原局不变' if self.auto else
                           '示例面板，非实战数据' if mode == 'demo' else '仅回放已结算步骤，原局不变')
         self.index = -1

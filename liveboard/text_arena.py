@@ -7,7 +7,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout,
                                QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QSpinBox)
-from pvp import equipment, items as supplies, session
+from pvp import equipment, items as supplies, session, text_session
 from pvp.catalog import data, loadout, NAMES, profile, skill
 from pvp.session import Match, LABELS, describe, outcome, summary
 from pvp.state import CURRENT_RULES, Unit
@@ -19,6 +19,8 @@ QPlainTextEdit { background:#101823; color:#d3e3f0; border:1px solid #2a384a;
                  padding:10px; border-radius:9px; font-size:14px; }
 QComboBox { min-height:22px; }
 QLabel { background:transparent; }
+QPushButton#backpack { color:#61e6c8; border:1px solid #357369; background:#163737; padding:5px 9px; }
+QPushButton#backpack:hover { background:#20504c; }
 QLabel#trial { background:#302817; border:1px solid #634e24; border-radius:7px;
                padding:6px 10px; color:#ffd36e; font-weight:700; }
 QComboBox#pool { font-size:14px; font-weight:700; color:#edf2fa; }
@@ -116,7 +118,7 @@ class Loadout(QDialog):
             self.slots.append(select)
             title = '第五技能' if i == 4 else f'技能 {i+1}'
             self.move_notes.append(self.add_row(grid, i+1, title, select))
-        box.addWidget(label('实战面板   ·   留在 0 时按当前配置计算', 13, DIM))
+        box.addWidget(label('基础面板   ·   不含全队装备，0 表示按当前配置计算', 13, DIM))
         stats = QGridLayout()
         self.stats = {}
         for i, (key, text) in enumerate(NAMES.items()):
@@ -231,11 +233,70 @@ def outfit_selector(side, title, names, bonuses, selected):
             flat = '  '.join(f'{NAMES[k]} +{n}' for k, n in zip(equipment.STATS, bonuses[code]) if n)
             if code == 387:
                 flat = '双攻 +10%'
-            desc = f'{title} {code} · ' + (flat or '无固定面板加成')
+            desc = f'{name} · {title} {code} · ' + (flat or '无固定面板加成')
             choice.setItemData(choice.count()-1, desc, Qt.ItemDataRole.ToolTipRole)
     choice.setCurrentIndex(choice.findData(selected))
-    choice.setToolTip(f'整队共用一个{title}。请填写未计套装和称号的面板。')
+    choice.setMinimumContentsLength(2)
+    choice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    choice.setToolTip(f'全队共用{title}。请填写未计套装、称号和目镜的面板。')
     return choice
+
+
+def backpack_button(parent):
+    from .bag_store import default_path
+    widget = button('我的背包', parent.edit_backpack, 'backpack')
+    widget.setToolTip('管理精灵的学习力、刻印和全队装备。仅保存在本机。\n' + str(default_path()))
+    return widget
+
+
+def edit_backpack(parent):
+    from .bag_editor import BagEditor
+    from .bag_store import Backpack
+
+    storage = Backpack()
+    try:
+        try:
+            doc = storage.read()
+        except ValueError as exc:
+            saved = storage.recovery()
+            if saved is None:
+                raise
+            choice = QMessageBox.question(
+                parent, '背包文件无法读取',
+                f'{exc}\n{storage.path}\n\n打开上次有效的备份吗？只有确认保存时才替换原文件，并另存损坏的原件。',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if choice != QMessageBox.StandardButton.Yes:
+                return None
+            doc = saved
+        editor = BagEditor(doc, parent)
+        try:
+            if not editor.exec():
+                return None
+            result, side = editor.document(), editor.apply_side
+            if side is not None and not result['team']:
+                raise ValueError('请先选择至少一只出战精灵。')
+            team = storage.save(result)
+            if side is not None:
+                return side, team, result['gear']
+            from PySide6.QtWidgets import QToolTip
+            trigger = parent.bag_button
+            QToolTip.showText(trigger.mapToGlobal(trigger.rect().bottomLeft()),
+                              f'已保存 {len(result["pets"])} 套方案 · 出战 {len(team)} 只', trigger)
+        finally:
+            editor.deleteLater()
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        QMessageBox.warning(parent, '背包未保存', f'{exc}\n{storage.path}')
+    return None
+
+
+def eye_choices():
+    from pvp.bag_catalog import eyes
+    rows = eyes()
+    names = {0: '无目镜', **{code: row['name'] for code, row in rows.items()}}
+    bonuses = {code: tuple(row['stats'].get(stat, 0) for stat in equipment.STATS)
+               for code, row in rows.items()}
+    return names, bonuses
 
 
 class Formation(QDialog):
@@ -244,10 +305,11 @@ class Formation(QDialog):
         self.setWindowTitle('新对战 · 阵容与配招')
         self.resize(800, 562)
         self.gear = []
+        self.standby = []
         equipped = equipment.normalize(setup.get('equipment'))
         self.rows, self.edits = [], {}
         self.items, self.parked = {}, {}
-        box = layout(self, margin=10, spacing=6)
+        box = layout(self, margin=8, spacing=4)
         tools = layout(horizontal=True)
         box.addLayout(tools)
         tools.addWidget(label('对战模式', 14, bold=True))
@@ -257,6 +319,13 @@ class Formation(QDialog):
         self.mode.addItem('试验版 · 242 只', True)
         self.mode.setCurrentIndex(int(bool(setup.get('experimental'))))
         tools.addWidget(self.mode)
+        self.referee = QComboBox()
+        self.referee.setAccessibleName('新局裁判')
+        self.referee.addItem('自动 · 优先 C++', 'auto')
+        self.referee.addItem('C++ 裁判', 'cpp')
+        self.referee.addItem('Python 验证', 'python')
+        self.referee.setToolTip('只用于新局。回放、撤销和重开均保留原裁判。')
+        tools.addWidget(self.referee)
         self.search = QLineEdit()
         self.search.setPlaceholderText('按名称或编号筛选双方候选，保留已选精灵')
         self.search.setClearButtonEnabled(True)
@@ -267,12 +336,12 @@ class Formation(QDialog):
         self.hint.setWordWrap(True)
         box.addWidget(self.hint)
         line = QHBoxLayout()
-        box.addLayout(line)
+        box.addLayout(line, 1)
         for side, key in enumerate(('left', 'right')):
             board = panel()
             grid = QGridLayout(board)
             grid.setHorizontalSpacing(6)
-            grid.setVerticalSpacing(4)
+            grid.setVerticalSpacing(2)
             grid.setColumnStretch(1, 1)
             line.addWidget(board, 1)
             grid.addWidget(label(LABELS[side], 16, (AQUA,ROSE)[side], True), 0, 0, 1, 3)
@@ -296,16 +365,27 @@ class Formation(QDialog):
                 grid.addWidget(q, i+1, 1)
                 grid.addWidget(edit, i+1, 2)
             row = QHBoxLayout()
-            row.setSpacing(5)
+            row.setSpacing(3)
             grid.addLayout(row, 7, 0, 1, 3)
             self.gear.append({})
             for kind, title, names, bonuses in (
                     ('suit', '套装', SUIT_NAMES, equipment.SUITS),
-                    ('title', '称号', TITLE_NAMES, equipment.TITLES)):
-                choice = outfit_selector(side, title, names, bonuses, equipped[side][kind])
+                    ('title', '称号', TITLE_NAMES, equipment.TITLES),
+                    ('eye', '目镜', *eye_choices())):
+                choice = outfit_selector(side, title, names, bonuses, equipped[side].get(kind, 0))
                 self.gear[side][kind] = choice
-                row.addWidget(label(title, 13, DIM))
+                choice.setObjectName('compact')
+                row.addWidget(label(title, 12, DIM))
                 row.addWidget(choice, 1)
+            unused = QLineEdit()
+            unused.setAccessibleName(LABELS[side]+'待命名单')
+            unused.setPlaceholderText('待命名单（可选） · 最多六只，名称或编号用逗号隔开')
+            unused.setToolTip('仅计入待命背包相关的技能条件，不能换上场。')
+            unused.setClearButtonEnabled(True)
+            ids = (setup.get('standby') or [[],[]])[side]
+            unused.setText('，'.join(str(i) for i in ids if i in data(experimental=True)))
+            self.standby.append(unused)
+            grid.addWidget(unused,8,0,1,3)
         config = QHBoxLayout()
         box.addLayout(config)
         self.seed = spinner(-2147483647, 2147483647, setup['seed'])
@@ -333,13 +413,49 @@ class Formation(QDialog):
             order.addWidget(label(title, color=DIM))
             order.addWidget(control, 1)
         actions = controls(self, '开始新对战')
-        note = label('套装与称号对全队生效。手填面板若已含加成，请保留「无套装」「无称号」。', 12, DIM)
+        self.bag_button = backpack_button(self)
+        actions.insertWidget(0, self.bag_button)
+        note = label('全队共用装备。手填面板若已含加成，请卸下对应装备。', 12, DIM)
         note.setWordWrap(True)
-        actions.insertWidget(0, note, 3)
+        actions.insertWidget(1, note, 3)
         box.addLayout(actions)
         self.mode.currentIndexChanged.connect(self.change_pool)
         self.search.textChanged.connect(self.filter_choices)
         self.change_pool()
+
+    def edit_backpack(self):
+        selected = edit_backpack(self)
+        if selected:
+            self.apply_bag(*selected)
+
+    def apply_bag(self, side, team, gear):
+        """Replace one draft only. The current battle continues until the player confirms."""
+        ids = {row['uid'] for row in team}
+        if not ids <= self.pool.keys():
+            self.mode.setCurrentIndex(self.mode.findData(True))
+        self.search.clear()
+        for index, choice in enumerate(self.rows[side]):
+            self.parked.pop((side, index), None)
+            uid = None
+            if index < len(team):
+                uid = team[index]['uid']
+                self.items[side, index, uid] = deepcopy(team[index])
+            with QSignalBlocker(choice):
+                choice.setCurrentIndex(max(0, choice.findData(uid)))
+            self.edits[side, index].setEnabled(uid is not None)
+        for kind, choice in self.gear[side].items():
+            choice.setCurrentIndex(choice.findData(gear.get(kind, 0)))
+        standby = self.standby[side]
+        try:
+            pending = session.lineup(standby.text().replace('、', ','), experimental=True)
+        except ValueError:
+            pending = []  # Preserve unparsed text for correction in the form.
+        if ids.intersection(pending):
+            standby.setText('，'.join(str(uid) for uid in pending if uid not in ids))
+        self.update_hint()
+        self.hint.setText(f'已载入{LABELS[side]} {len(team)} 只精灵，第一只首发。'
+                          + ('当前为 242 只试验版。' if self.options else '当前为标准版。')
+                          + '确认阵容后再开始新对战。')
 
     def update_supplies(self):
         left, right = (sum(bag.values()) for bag in self.inventory)
@@ -355,6 +471,8 @@ class Formation(QDialog):
     def change_pool(self):
         self.options = trial_options(self.mode.currentData())
         self.pool = data(**self.options)
+        for field in self.standby:
+            field.setVisible(bool(self.options))
         with QSignalBlocker(self.search):
             self.search.clear()
         self.filter_choices()
@@ -395,7 +513,7 @@ class Formation(QDialog):
 
     def update_hint(self):
         if self.options:
-            text = '试验版   ·   双方各选 1 至 6 只。配招页列出未实现效果，结果不可用于正式评测。'
+            text = '试验版   ·   每队 1 至 6 只。配招页列出 Python 覆盖情况，结果不可用于正式评测。'
         elif self.parked:
             text = f'已临时移除 {len(self.parked)} 只试验精灵。切回试验版可恢复未被替换的空位。'
         else:
@@ -415,17 +533,29 @@ class Formation(QDialog):
         teams = [[self.items.get((s, i, q.currentData()), q.currentData())
                   for i, q in enumerate(slots) if q.currentData()] for s, slots in enumerate(self.rows)]
         extra = dict(inventory=deepcopy(self.inventory)) if any(self.inventory) else {}
+        if self.options and any(f.text().strip() for f in self.standby):
+            extra['standby'] = [session.lineup(f.text().replace('、',','),experimental=True)
+                                for f in self.standby]
         selected = [{k: q.currentData() for k, q in pair.items()} for pair in self.gear]
         if any(any(pair.values()) for pair in selected):
-            extra['equipment'] = selected
+            extra['equipment'] = equipment.normalize(selected)
         return dict(left=teams[0], right=teams[1], seed=self.seed.value(), **extra,
                     tie_break=self.tie_break.currentData(), turn_end_order=self.turn_end_order.currentData(),
                     host=self.host.currentIndex(), limit=self.limit.value(), **self.options)
 
+    def current_engine(self):
+        return self.referee.currentData()
+
     def accept(self):
         try:
-            Match(**self.settings())
-        except ValueError as exc:
+            engine = self.current_engine()
+            if engine != 'python' and text_session.resolve_binary():
+                text_session.prepare(self.settings())
+            elif engine == 'cpp':
+                raise ValueError('请安装 C++ 裁判，或选择 Python 验证。')
+            else:
+                Match(**self.settings())
+        except (OSError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, '请检查队伍', str(exc))
             return
         super().accept()
@@ -498,6 +628,8 @@ class Arena(QDialog):
         self.turn = label('', 15, GOLD, True)
         bar.addWidget(self.turn)
         bar.addStretch()
+        self.bag_button = backpack_button(self)
+        bar.addWidget(self.bag_button)
         bar.addWidget(button('实战对照', self.open_reference))
         bar.addWidget(button('阵容与配招', self.configure))
         bar.addWidget(button('打开回放', self.load))
@@ -581,18 +713,41 @@ class Arena(QDialog):
         controls_row.addWidget(self.advance)
         self.rebuild(experimental=True)
 
+    def edit_backpack(self):
+        selected = edit_backpack(self)
+        if selected:
+            self._review(selected)
+
     def configure(self):
+        self._review()
+
+    def _review(self, selected=None):
         dialog = Formation(self.match.setup, self)
+        if selected:
+            dialog.apply_bag(*selected)
         if dialog.exec():
-            self.rebuild(**dialog.settings())
+            try:
+                self.rebuild(engine=dialog.current_engine(), **dialog.settings())
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                QMessageBox.warning(self, '无法开局', str(exc))
 
     def restart(self):
-        self.rebuild(**self.match.setup)
+        try:
+            self._install(self.match._playback_copy())
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            QMessageBox.warning(self, '无法重新开局', str(exc))
 
-    def rebuild(self, **settings):
-        self.match = Match(**settings)
+    def rebuild(self, *, engine='auto', **settings):
+        self._install(text_session.new_match(settings, engine=engine))
+
+    def _install(self, match):
+        previous = getattr(self, 'match', None)
+        self.match = match
+        self._blind_choice = None
         self.show_log()
         self.update_match()
+        if hasattr(previous, 'close'):
+            previous.close()
 
     def open_reference(self):
         from .reference import offline, open_view
@@ -621,13 +776,18 @@ class Arena(QDialog):
         title = '巅峰文字模拟器 · ' + ('试验版 242 只' if experimental else '离线练习')
         if b.archived:
             title = '巅峰文字模拟器 · 历史回放'
+        native = getattr(b, 'backend', None) == 'cpp'
         if b.rules_version < CURRENT_RULES:
             title += f' · 旧版规则 {b.rules_version}'
-        self.setWindowTitle(title)
+        self.setWindowTitle(title + ' · ' + (text_session.engine_label(b)
+                            if native or b.rules_version == CURRENT_RULES else 'Python'))
+        self.trial_banner.setText('试验版 · 242 只    部分效果待实战核实。配招页的覆盖说明来自 Python 验证器。'
+                                  if native else '试验版 · 242 只    未实现的技能效果和魂印会跳过。对战结果不可用于正式评测。')
         if hasattr(self, 'term_view') and self.term_view.rules_version != b.rules_version:
             self.term_view.refresh()
         self.trial_banner.setVisible(experimental)
-        self.action_hint.setText('手动选招，悬停查看缺失项。' if experimental else '请手动选择双方动作。')
+        self.action_hint.setText('由 C++ 结算' if native else
+                                 '手动选招，悬停查看缺失项。' if experimental else '请手动选择双方动作。')
         if b.archived:
             self.action_hint.setText('历史回放只读。重新配队时已移除的精灵会留空。')
         if experimental:
@@ -638,37 +798,51 @@ class Arena(QDialog):
         self.turn.setText(outcome(b) if b.done else
                           f'第 {b.turn} 回合' + (' · 补位' if b.pending else ''))
         blind = b.blind_replacement and len(b.pending) == 1
-        self.advance.setText('锁招并补位' if blind else '确认补位' if b.pending else '结算本回合')
+        choosing_lock = blind and self._blind_choice is None
+        survivor = 1 - b.pending[0] if blind else None
+        hidden = (b.pending[0] if choosing_lock else survivor) if blind else None
+        self.advance.setText(f'锁定{LABELS[survivor]}行动' if choosing_lock else
+                             '确认补位' if b.pending else '结算本回合')
+        if blind and not b.archived:
+            self.action_hint.setText('先锁招，再补位' if choosing_lock else '已锁招，请选替补')
         self.advance.setToolTip('存活方先锁定行动。补位精灵登场后选招，双方正常判先后手。'
                                 if blind else '补位不消耗出招机会。' if b.pending else '')
-        self.seed.setText(f'{LABELS[b.order[0]]}房主   ·   种子 {b.seed}   ·   上限 {b.limit} 回合')
+        self.seed.setText(f'{LABELS[b.order[0]]}房主 · 种子 {b.seed} · {b.limit} 回合')
         self.seed.setToolTip('同先制同速' + ('房主先手' if b.tie_break == 'host' else '随机先手') +
                              '，回合结束时' + ('先手方优先' if b.turn_end_order == 'initiative' else '房主优先'))
         for side in (0, 1):
             u = b.front(side)
             self.names[side].setText(f'{LABELS[side]}    {u.name}     {u.hp} / {u.maxhp}')
-            self.names[side].setToolTip(f'全队套装 · {SUIT_NAMES[u.suit]}    称号 · {TITLE_NAMES[u.title]}')
-            soul = soul_note(u.uid, u.soul, rules_version=b.rules_version) if experimental else ''
+            eye = b.equipment[side].get('eye', 0)
+            optic = eye_choices()[0][eye] if eye else '无目镜'
+            self.names[side].setToolTip(f'全队套装 · {SUIT_NAMES[u.suit]}    称号 · {TITLE_NAMES[u.title]}'
+                                        f'    目镜 · {optic}')
+            soul = soul_note(u.uid, u.soul, rules_version=b.rules_version) if experimental and not native else ''
             self.soul_notes[side].setText(soul or f'魂印 {u.soul}')
             self.soul_notes[side].setStyleSheet(f'font-size:12px; color:{GOLD if soul else DIM};')
             self.soul_notes[side].setVisible(experimental)
             detail = summary(u).split('  ')[2:]
             idle = f'{u.element}系  ·  ' + ('' if experimental else f'魂印 {u.soul}  ·  ') + '当前无状态'
             self.state[side].setText('  '.join(detail) or idle)
-            self.state[side].setToolTip('   '.join(f'{name} {u.stat(k)}' for k, name in NAMES.items() if k != 'hp'))
+            self.state[side].setToolTip(('基础面板  ' if native else '') + '   '.join(f'{name} {u.stat(k)}' for k, name in NAMES.items() if k != 'hp'))
             bench = [f'{p.name} {p.hp}' for p in b.teams[side] if p is not u]
             self.bench[side].setText('后备   '+('  /  '.join(bench) or '无'))
             q = self.move[side]
             with QSignalBlocker(q):
                 q.clear()
-                for action in b.actions(side):
+                if hidden == side:
+                    q.addItem('等待对方锁招' if choosing_lock else '已锁定行动')
+                for action in (() if hidden == side else b.actions(side)):
                     text, note, detail = describe(b, side, action), '', ''
-                    if experimental and isinstance(action, int):
+                    if native and isinstance(action, int):
+                        note = '基础先制未含战斗中的动态修正'
+                        detail = f'技能 #{action} · 选择后由 C++ 结算'
+                    elif experimental and isinstance(action, int):
                         note = skill_note(u.uid, action, rules_version=b.rules_version)
                         detail = skill_detail(u.uid, action, rules_version=b.rules_version)
                         if soul:
                             text = text.removesuffix(f'  【{soul}】')
-                    elif experimental and action.startswith('switch:'):
+                    elif experimental and not native and action.startswith('switch:'):
                         other = b.teams[side][int(action[7:])]
                         note = soul_note(other.uid, other.soul, rules_version=b.rules_version)
                     # Keep the selected line compact. The full note remains
@@ -681,14 +855,15 @@ class Arena(QDialog):
                 if not q.count():
                     q.addItem('本局结束')
             self.update_move_note(side)
-            q.setEnabled(not b.archived and not b.done and not b.committed(side)
+            q.setEnabled(side != hidden and not b.archived and not b.done and not b.committed(side)
                          and (not b.pending or side in b.pending or b.blind_replacement))
         fallback = b.pending[0] if b.pending else b.order[1]
         self.switch_order.setItemText(0, '未知 · 暂按' + ('我方' if fallback == 0 else '对方') + '先换')
         self.switch_order.setCurrentIndex(0)
         self.restart_btn.setEnabled(not b.archived)
-        self.undo.setEnabled(bool(self.match.steps) and not b.archived)
-        self.save_btn.setEnabled(bool(self.match.steps))
+        self.undo.setText('取消锁定' if self._blind_choice is not None else '退回上一步')
+        self.undo.setEnabled((bool(self.match.steps) or self._blind_choice is not None) and not b.archived)
+        self.save_btn.setEnabled(bool(self.match.steps) and self._blind_choice is None)
         self.advance.setEnabled(not b.done and not b.archived)
 
     def update_move_note(self, side):
@@ -705,8 +880,22 @@ class Arena(QDialog):
             self.switch_order.setCurrentIndex(0)
 
     def step(self):
-        self.match.play(*(q.currentData() for q in self.move),
-                        switch_first=self.switch_order.currentData())
+        b = self.match.battle
+        commands = [q.currentData() for q in self.move]
+        if b.blind_replacement and len(b.pending) == 1:
+            survivor = 1 - b.pending[0]
+            if self._blind_choice is None:
+                # No replacement has been offered yet. Submit only the complete pair.
+                self._blind_choice = commands[survivor]
+                self.update_match()
+                return
+            commands[survivor] = self._blind_choice
+        try:
+            self.match.play(*commands, switch_first=self.switch_order.currentData())
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            QMessageBox.warning(self, '未能结算', str(exc))
+            return
+        self._blind_choice = None
         self.show_step(self.match.steps[-1])
         self.update_match()
 
@@ -725,12 +914,20 @@ class Arena(QDialog):
             self.show_step(step)
 
     def back(self):
-        m = Match(**self.match.setup)
-        for step in self.match.steps[:-1]:
-            m.play(*step['commands'], switch_first=step.get('switch_first'))
-        self.match = m
-        self.show_log()
-        self.update_match()
+        if self._blind_choice is not None:
+            self._blind_choice = None
+            self.update_match()
+            return
+        from pvp.trace import verify
+        try:
+            m = self.match._playback_copy()
+            verify(self.match.opening_trace, m.opening_trace, '开局')
+            for i,step in enumerate(self.match.steps[:-1],1):
+                m.play(*step['commands'], switch_first=step.get('switch_first'))
+                verify(step, m.steps[-1], f'第 {i} 步')
+            self._install(m)
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            QMessageBox.warning(self, '无法撤销', str(exc))
 
     def save(self):
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
@@ -754,15 +951,12 @@ class Arena(QDialog):
                 if not isinstance(x, dict):
                     raise ValueError('请选择模拟器保存的 JSON 回放或阵容。')
                 if 'format' not in x:
-                    self.rebuild(**x)
+                    self._install(text_session.new_match(x))
                     return
-                if x['format'] == session.TRIAL_FORMAT:
-                    self.match = Match.replay(x, experimental=True)
-                else:
-                    self.match = Match.replay(x)
-                self.show_log()
+                trial = x['format']==session.TRIAL_FORMAT or (
+                    x['format']==text_session.CPP_FORMAT and x.get('experimental') is True)
+                self._install(text_session.replay(x,experimental=trial))
                 suffix = '历史阵容仅供查看。' if self.match.battle.archived else '可退回任意回合重新选招。'
                 self.events.appendPlainText('模拟回放一致性校验通过，未与实机比对。' + suffix)
-                self.update_match()
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 QMessageBox.warning(self, '回放校验失败', str(exc))

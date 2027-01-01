@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 from .catalog import data, loadout, profile, skill
-from .session import LEFT, RIGHT, Match, LABELS, check_setup, describe, summary, lineup, resolve, outcome
+from .text_session import new_match, replay, engine_label
+from .session import LEFT, RIGHT, LABELS, check_setup, describe, summary, lineup, resolve, outcome
 from .trace import details
 
 
@@ -95,7 +96,7 @@ def show_step(step, trace=False):
 
 def play(m, auto, trace=False):
     b = m.battle
-    print(f'离线文字对战  ·  种子 {b.seed}  ·  上限 {b.limit} 回合')
+    print(f'离线文字对战  ·  {engine_label(b)}  ·  种子 {b.seed}  ·  上限 {b.limit} 回合')
     print(LABELS[b.order[0]] + '房主，先制和速度相同则' + ('房主先手' if b.tie_break == 'host' else '随机先手') +
           '，回合结束时' + ('先手方优先' if b.turn_end_order == 'initiative' else '房主优先'))
     print('按公开机制推演，默认面板未含刻印等装备。')
@@ -111,12 +112,15 @@ def play(m, auto, trace=False):
         print(f'\n—— 第 {b.turn} 回合' + (' · 阵亡补位（不消耗出招）' if b.pending else '') + ' ——')
         for side in (0, 1):
             print(LABELS[side], summary(b.front(side)))
-        a = b.actions(0)[0] if auto else select(b, 0)
-        if a is None:
+        order = (1,0) if b.blind_replacement and tuple(b.pending) == (0,) else (0,1)
+        commands = [None, None]
+        for side in order:
+            commands[side] = b.actions(side)[0] if auto else select(b, side)
+            if commands[side] is None:
+                break
+        if None in commands:
             break
-        d = b.actions(1)[0] if auto else select(b, 1)
-        if d is None:
-            break
+        a, d = commands
         first = None
         if not auto and b.rules_version >= 6 and len(b.pending) != 1 and all(str(cmd).startswith('switch:') for cmd in (a, d)):
             fallback = b.pending[0] if b.pending else b.order[1]
@@ -151,6 +155,8 @@ def main(argv=None):
                       help='使用 242 只试验池及独立回放格式，读取试验配置和回放时须指定')
     pool.add_argument('--standard', action='store_true', help='限定原 24 只标准精灵')
     parser.epilog = '查表和新对战默认可选 242 只。只有标准精灵时沿用标准格式。'
+    parser.add_argument('--engine', choices=('auto','cpp','python'), default='auto',
+                        help='新局优先本地 C++，python 用于核对，回放默认按原格式复算')
     parser.add_argument('--left', help='我方精灵名或编号，逗号分隔，第一位首发')
     parser.add_argument('--right', help='对方精灵名或编号，逗号分隔')
     parser.add_argument('--seed', type=int, help='随机种子，默认 1')
@@ -165,7 +171,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         full_pool = not args.standard
-        notice = '【242 只试验版】未实现的技能效果和魂印会跳过。试验回放请用 --experimental 读取。'
+        notice = '【242 只试验版】部分效果待核实。试验回放请用 --experimental 读取。'
         if args.experimental and (args.audit or args.examples is not None):
             parser.error('试验版不能用于实战核对或录像评测，请移除 --experimental。')
         if args.experimental or (full_pool and (args.list or args.skills)):
@@ -191,8 +197,9 @@ def main(argv=None):
         if args.skills:
             return moves(resolve(args.skills, experimental=full_pool), experimental=full_pool)
         if args.replay:
-            m = Match.replay(json.loads(args.replay.read_text(encoding='utf-8-sig')),
-                             experimental=args.experimental)
+            m = replay(json.loads(args.replay.read_text(encoding='utf-8-sig')),
+                       experimental=args.experimental, engine=args.engine)
+            print('回放裁判  ·  '+engine_label(m.battle))
             if args.trace:
                 for line in details(m.opening_trace):
                     print(line)
@@ -235,7 +242,9 @@ def main(argv=None):
         for key in ('seed', 'limit', 'host', 'tie_break', 'turn_end_order'):
             if getattr(args, key) is not None:
                 config[key] = getattr(args, key)
-        m = Match(**config)
+        m = new_match(config,engine=args.engine)
+        if args.engine == 'auto' and getattr(m.battle,'backend',None) != 'cpp':
+            print('未安装 C++ 文字裁判，本局使用 Python 验证器。')
         play(m, args.auto, args.trace)
         if args.save:
             m.save(args.save)

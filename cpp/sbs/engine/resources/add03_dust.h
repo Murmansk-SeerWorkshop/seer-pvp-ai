@@ -1,7 +1,16 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #pragma once
 // effect_des 166、497。魂印和第五授予同一黯穹，刷新持有态，不重复挂钩。
 #include <cmath>
 namespace add03_dust {
+// 1578 / 1938 grants effect 166 for the next round. 1787 grants a number
+// of attacks instead. The former must expire even on an attribute or pass.
+constexpr int timed_dust = 1938166;
+inline bool timed(BattleContext* c,int s){
+    const auto& x=c->getPet(s).on_stage_storage;
+    auto it=x.find(timed_dust);
+    return it!=x.end() && any_int_or(it->second)==c->roundCount;
+}
 inline double ratio(BattleContext* c,int s,int t){
     return g_core->restraint_multiplier(c->getPet(s).elementalAttributes.data(),
                                         c->getPet(t).elementalAttributes.data());
@@ -11,7 +20,7 @@ inline EffectResult priority(BattleContext* c,const EffectArgs& a){
     if(c->roundChoice[s][0]!=1 || i<0 || i>=5 ||
        c->getPet(s).skills[i].type==SkillType::Attribute)return EffectResult::kOk;
     auto& store=c->getPet(s).on_stage_storage;
-    if(any_int_or(store[1787])>0)++c->ws.preemptive_level[s];
+    if(any_int_or(store[1787])>0 || timed(c,s))++c->ws.preemptive_level[s];
     if(any_int_or(store[2439])>0)
         c->ws.preemptive_level[s]+=int(std::floor(ratio(c,s,1-s)));
     return EffectResult::kOk;
@@ -32,8 +41,8 @@ inline void give(BattleContext* c,int s,int id,int count){
         [s](BattleContext* b,const BattleEvent& ev){
             if(ev.actor!=s || ev.used_attribute)return;
             auto& x=b->getPet(s).on_stage_storage;
-            if(int n=any_int_or(x[1787]);n>0){
-                x[1787]=n-1;
+            if(int n=any_int_or(x[1787]);n>0 || timed(b,s)){
+                if(n>0)x[1787]=n-1;
                 b->ws.damage_add_pct[s]+=80;
                 g_core->pp_restore(b,s,2,false);
             }

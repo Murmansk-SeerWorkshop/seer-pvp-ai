@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #ifndef CALCULATION_H
 #define CALCULATION_H
@@ -32,6 +33,11 @@ inline int checked_pct_mul(int value, int pct_delta, const char* site) {
 
 class Calculation {
     public:
+    static bool borrows_attack(const Skills& skill) {
+        return std::ranges::any_of(skill.rawEffectRecords,
+            [](const auto& record) { return record.effect_id == 1538; });
+    }
+
     struct DamageRolls {
         int sampled = 0;
         int low = -1;
@@ -49,9 +55,7 @@ class Calculation {
         const int eff_type = ws.skill_type_view[attacker];
         // Status skills do not roll for red damage.
         if (eff_type == static_cast<int>(SkillType::Attribute)) return {};
-        const bool borrow_attack = std::ranges::any_of(skill.rawEffectRecords,
-            [](const auto& record) { return record.effect_id == 1538; });
-        const double Attack = borrow_attack
+        const double Attack = borrows_attack(skill)
             ? std::max(ws.getTempAbilityExact(defender, NumericalPropertyIndex::PHYSICAL_ATTACK),
                        ws.getTempAbilityExact(defender, NumericalPropertyIndex::SPECIAL_ATTACK))
             : ws.sum_attack_values[attacker]

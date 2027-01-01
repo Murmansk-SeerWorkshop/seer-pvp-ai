@@ -34,10 +34,8 @@ _VERSES = {38171: 2372, 29215: 2373, 29216: 2374, 38172: 2375}
 # legal move names contain a colour. 色孽 changes the foe's field on hit.
 _DYES = {38226: 4, 38227: 3, 38228: 2}
 
-# 2009 examines the equipped trait, not move effects. Pinned soulmark rows
-# with an explicit <=50% infliction: 冰封, 石化, 冰封, 诅咒. Dynamic chances
-# (718, 2146), reflection (841), and conditional summoning (1260/548) are
-# unresolved. Never assume an unknown soul contributes a positive layer.
+# Historical rules 5–15 inferred trait chances from soul marks. Keep these
+# tables for replay only. New battles never classify a teammate by its mark.
 _LOW_CHANCE = frozenset((817, 1389, 1718, 1834))
 _NO_LOW_CHANCE = frozenset((
     128, 372, 395, 396, 410, 560, 574, 622, 638, 694, 707, 722, 728, 740,
@@ -110,12 +108,14 @@ def initialize(b, u, v):
             or u.entries or not u.hp or u not in b.teams[u.side]):
         return
     if u.soul == 2009 and '英雄之耀' not in u.memory:
-        others = [p.soul for p in party_members(b, u.side) if p is not u]
-        low, clear = (_LOW_CHANCE_11, _NO_LOW_CHANCE_11) if b.rules_version >= 11 else (_LOW_CHANCE, _NO_LOW_CHANCE)
-        if any(mark not in low and mark not in clear for mark in others):
-            b.note(u, '试验 · 队友特性分类待核，跳过英雄之耀')
-            return
-        layers = max(0, min(5, sum(-1 if mark in low else 1 for mark in others)))
+        layers = 5
+        if b.rules_version < 16:
+            others = [p.soul for p in party_members(b, u.side) if p is not u]
+            low, clear = (_LOW_CHANCE_11, _NO_LOW_CHANCE_11) if b.rules_version >= 11 else (_LOW_CHANCE, _NO_LOW_CHANCE)
+            if any(mark not in low and mark not in clear for mark in others):
+                b.note(u, '试验 · 队友特性分类待核，跳过英雄之耀')
+                return
+            layers = max(0, min(5, sum(-1 if mark in low else 1 for mark in others)))
         u.memory['英雄之耀'] = layers
         gain = abs(u.base['atk'] - u.base['spa']) * 15 * layers // 100
         for stat in ('def', 'spd', 'spe'):

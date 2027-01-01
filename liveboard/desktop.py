@@ -831,7 +831,11 @@ class Board(QWidget):
     def open_pvp(self):
         from .text_arena import Arena
         if not getattr(self, 'arena_view', None):
-            self.arena_view = Arena(self)
+            try:
+                self.arena_view = Arena(self)
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                QMessageBox.warning(self, '无法打开文字模拟器', str(exc))
+                return
         self.arena_view.showNormal()
         self.arena_view.raise_()
         self.arena_view.activateWindow()

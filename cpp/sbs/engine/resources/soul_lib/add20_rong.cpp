@@ -200,6 +200,12 @@ EffectResult astra_reinforcement(BattleContext* ctx, const SoulNodeArgs& args) {
     for (const auto& spirit : ctx->extra_spirits[side]) {
         if (spirit.source_effect_id != 2584 || spirit.state == ExtraSpiritState::VANISHED)
             continue;
+        // 2584 supplies the gift from off stage. Apply the same source/target
+        // restrictions as 903, including 2513, 2574, water and miracle I.
+        // Query water only after a live source is found (it records targeting).
+        if (ctx->block_offstage_to_onstage || gaia_bench_target_locked(ctx, side) ||
+            add02_water_blocks(ctx, side, side))
+            return EffectResult::kOk;
         auto& actor = ctx->getPet(side);
         const int scale = paired(actor) ? 2 : 1;
         g_core->heal_amount(ctx, side, actor.numericalBase[N::HP] * scale / 8);

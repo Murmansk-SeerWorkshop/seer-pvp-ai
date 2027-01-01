@@ -8,7 +8,7 @@ from .peak_terms import SOULS
 
 # Shared by Battle and the trial effect compiler. File layout and roster
 # selection are independent of the rules used to resolve each action.
-CURRENT_RULES = 15
+CURRENT_RULES = 16
 
 CONTROL = ('麻痹', '疲惫', '害怕', '睡眠', '石化', '冰封', '感染', '神游', '空定', '焚烬', '诅咒', '瘫痪')
 ATTACHED = {'雷解', '星赐', '星哲', '星赎', '狂暴', '超频', '砥砺', '渐冻',
@@ -102,8 +102,9 @@ class Unit:
             if (not isinstance(panel, dict) or not panel.keys() <= base.keys()
                     or any(type(v) is not int or v <= 0 for v in panel.values())):
                 raise ValueError('面板数值必须是正整数，支持 hp、atk、def、spa、spd、spe。')
-        if self.suit or self.title:
-            raw = gear.panel({**base, **(panel or {})}, self.suit, self.title)
+        eye = equipment.get('eye', 0) if equipment else 0
+        if self.suit or self.title or eye:
+            raw = gear.panel({**base, **(panel or {})}, self.suit, self.title, eye)
             self.base = unit_rules.base_panel(uid, raw)
         else:
             # Preserve legacy fully resolved manual panels (including 4661).

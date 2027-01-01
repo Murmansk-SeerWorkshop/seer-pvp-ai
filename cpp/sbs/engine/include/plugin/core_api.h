@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #ifndef CORE_API_H
 #define CORE_API_H
@@ -44,7 +45,7 @@
 //   v14：秒杀可指定后备目标，落血记录携带魂印主体。
 //   v15：插件可以复用已有的固定点数吸取原语。
 //   v16：按指定威力另算一次不经过受击管线的追加攻击。
-constexpr uint32_t kPluginAbiVersion = 17; // 新增本系与同系判定，随核心一起重编插件。
+constexpr uint32_t kPluginAbiVersion = 18; // 增加仅忽略异常抗性的入口，随核心一起重编插件。
 class Skills;
 
 // Core 原语函数指针集合。由 sim_core 填充（见 src/effects/core_api.cpp 的 core_api()）。
@@ -70,6 +71,9 @@ struct CoreApi {
                                                 int duration_rounds, int actor,
                                                 int chance_pct,
                                                 ChanceSource source) = nullptr;
+    ApplyAnomalyResult (*apply_anomaly_no_resist)(BattleContext*, int target, int anomaly_id,
+                                                  int duration_rounds, int actor, int chance_pct,
+                                                  ChanceSource source) = nullptr;
     ApplyAnomalyResult (*apply_anomaly_ancient_checked)(BattleContext*, int target,
                                                         int anomaly_id, int duration_rounds,
                                                         int actor, int chance_pct,

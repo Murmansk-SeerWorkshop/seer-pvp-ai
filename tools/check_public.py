@@ -68,6 +68,7 @@ SBS = {'cpp/sbs/' + name for name in (
     'roster.hpp',
     'runtime.hpp',
     'session.hpp',
+    'text.hpp',
     'tests/display.cpp',
     'tests/learnset.inc',
     'tests/mechanics.cpp',

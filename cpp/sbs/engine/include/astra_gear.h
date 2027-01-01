@@ -72,6 +72,7 @@ void apply(Teams& teams, const Json& loadout) {
         if (!team.equip_item_ids.empty()) throw std::invalid_argument("equipment already assigned");
         for (int i = 0; i < count; ++i) team.equip_item_ids.push_back(first + i);
         for (auto& pet : team.elfPets) {
+            if (pet.id < 0) continue; // Neither titles nor flat stats may revive an empty slot.
             for (int i = 0; i < 6; ++i) {
                 const auto stat = static_cast<NumericalPropertyIndex>(i);
                 pet.numericalBase[stat] += delta[i];

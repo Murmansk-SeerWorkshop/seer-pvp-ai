@@ -7,15 +7,15 @@
 
 **赛尔号 PvP 模拟与 AI 研究平台**
 
-用 Python 追踪伤害、回血和魂印的触发顺序，用 C++ 复现六对六对局，再用对局助手记录的可见战报核对双方结算。
+在文字模拟器里复现一场对战，回退到关键行动，换招后比较结果。桌面版和命令行优先使用本地 C++ 裁判，Python 用于拆解机制和复算历史对战。
 
-当前公开版包含 Python 文字模拟器、[完整 C++ 离线战斗源码](cpp/sbs/engine/)、对局助手和实战核对工具。AI 出招策略、训练代码和模型权重暂不公开。
+当前公开版包含[文字模拟器](pvp/README.md)、[完整 C++ 离线战斗源码](cpp/sbs/engine/)、对局助手和实战核对工具。AI 出招策略、训练代码和模型权重暂不公开。
 
-[复现一个回合](#复现一个回合) · [构建 C++ 引擎](cpp/sbs/README.md#第一次构建) · [读取可见战报](#读取可见战报) · [模块导航](#模块导航) · [研究边界](#覆盖范围与研究边界) · [参与开发](#参与开发)
+[复现一个回合](#复现一个回合) · [我的背包](pvp/README.md#我的背包) · [构建 C++ 引擎](cpp/sbs/README.md#第一次构建) · [读取可见战报](#读取可见战报) · [模块导航](#模块导航) · [研究边界](#覆盖范围与研究边界) · [参与开发](#参与开发)
 
 ## 复现一个回合
 
-推荐使用 Python 3.12。以下示例只依赖 Python 标准库和仓库内的数据。
+推荐使用 Python 3.12。安装[配套 C++ 裁判与数据库](cpp/sbs/README.md#接入对战数据)后，桌面和命令行会显示裁判版本。尚未安装时可直接运行 Python 验证器，以下示例只依赖标准库和仓库内的数据。
 
 ```sh
 git clone https://github.com/Yozakur4/AstraSeer.git
@@ -24,7 +24,9 @@ python -B -m pvp --list
 python -B -m pvp --choose
 ```
 
-在仓库根目录运行下面的 Python 示例。帝皇之戎使用「御·幻羽神涤」，天奔流·东辉使用「静默」。双方的精灵与技能都用图鉴编号指定。
+在「阵容与配招」选择裁判，或在命令行加 `--engine cpp` 强制使用 C++，加 `--engine python` 固定使用 Python。`--engine auto` 按本机安装选择新局裁判。载入记录时按文件格式复算，原裁判不可用或状态不一致时会停止并提示。
+
+在仓库根目录运行下面的 Python 机制验证示例。帝皇之戎使用「御·幻羽神涤」，天奔流·东辉使用「静默」。双方的精灵与技能都用图鉴编号指定。
 
 ```python
 from pvp.session import Match
@@ -88,7 +90,8 @@ assert events[1]["side"] == "me" and events[1]["amount"] == 204
 
 | 开发目标 | 代码入口 | 说明 |
 | --- | --- | --- |
-| 调用回合结算、换人和补位 | [`Battle`](pvp/engine.py) · [`Match`](pvp/session.py) | [文字模拟器](pvp/README.md) |
+| 新建对战、回放、换人和补位 | [文字入口](pvp/text_session.py) · [C++ 会话](cpp/sbs/session.hpp) | [选择裁判](pvp/README.md#选择裁判) |
+| 验证 Python 规则与历史存档 | [`Battle`](pvp/engine.py) · [`Match`](pvp/session.py) | [文字模拟器](pvp/README.md) |
 | 用 C++ 重放双方指定的动作 | [战斗状态机](cpp/sbs/engine/src/fsm/battleFsm.cpp) · [JSONL 裁判](cpp/sbs/referee.cpp) | [构建与对战示例](cpp/sbs/README.md) |
 | 追踪技能和魂印的生效顺序 | [结算账本](pvp/ledger.py) · [事件记录](pvp/trace.py) | [结算依据与保留假设](pvp/README.md#结算依据与保留假设) |
 | 核对精灵、技能和效果词条 | [图鉴](pvp/catalog.py) · [词条](pvp/terms.py) · [SeerAPI 本地数据](data/roster/ranked120/) | [双榜 120 覆盖清单](pvp/双榜120覆盖.md) |
@@ -101,15 +104,17 @@ assert events[1]["side"] == "me" and events[1]["amount"] == 204
 
 文字模拟器默认可选 **242 只精灵**，包括新加入的[神流（4982）](data/roster/README.md#神流)。桌面版点击「阵容与配招」，命令行使用 `--choose` 或直接运行 `python -B -m pvp --both --left 3665 --right 4762`。使用 `--standard` 可限定原 24 只。
 
-Python 接口保留严格校验。要使用全部精灵，请显式调用 `Match([3665], [4762], experimental=True)` 或 `catalog.data(experimental=True)`。试验对局会标出并跳过未实现的效果，单独校验回放，不用于正式评测。完整缺项可用 `python -B -m tools.audit_trial` 查看。
+Python 验证接口保留严格校验。要使用全部精灵，请显式调用 `Match([3665], [4762], experimental=True)` 或 `catalog.data(experimental=True)`。试验对局会标出并跳过未实现的效果，单独校验回放，不用于正式评测。完整缺项可用 `python -B -m tools.audit_trial` 查看。
 
 需要记录回放时用 `Match.play()`，只需要引擎事件时可直接调用 `Battle.step()`。两者都会推进对局，同一步只选一个入口。
 
-C++ 裁判独立编译，支持同一批 242 只精灵的固定配招。[神流逐条核对表](docs/shenliu.md)列出了两个引擎的暂定处理和实战依据。克隆后可直接查看和编译离线战斗源码。运行对战需要另备指定版本的 SQLite 数据库。Python 与 C++ 各自执行回合结算，结果一致也需要实战核对。详见[引擎依赖和验证范围](cpp/sbs/README.md)。
+C++ 裁判独立编译，支持同一批 242 只精灵。文字入口可自选技能、魂印、面板、抗性等配置。[神流逐条核对表](docs/shenliu.md)列出了两个引擎的暂定处理和实战依据。克隆后可直接查看和编译离线战斗源码。运行对战需要另备指定版本的 SQLite 数据库。每局只运行所选裁判。两个实现对同一机制给出相同结果时仍需要实战核对。详见[引擎依赖和验证范围](cpp/sbs/README.md)。
 
 单侧对战环境 `BattleEnv` 仍在规划中。当前可以用 `Battle.actions(side)` 查询合法动作，用可见战报构建单侧观测。公开版不提供胜率预测。
 
 ## 参与开发
+
+从[当前项目上下文](docs/CONTEXT.md)了解规则版本、离线复算、录像证据与模块分工。
 
 建议从一个能复现的回合开始。提交机制问题时，请附上精灵与技能编号、出招顺序、预期结果和实际结果。能提供公开资料链接、录像时间点或脱敏的最小回放更好。修复时请补充覆盖触发与不触发条件的测试。
 

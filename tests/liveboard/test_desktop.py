@@ -434,7 +434,9 @@ class Desktop(unittest.TestCase):
         self.addCleanup(game.close)
         self.assertIn('帝皇之戎', game.names[0].text())
         self.assertIn('柯尔霍德', game.names[1].text())
-        self.assertEqual(game.move[0].count(), 7)
+        native = getattr(game.match.battle, 'backend', None) == 'cpp'
+        self.assertEqual(game.move[0].count(), 8 if native else 7)
+        self.assertEqual(game.move[0].findData('wait') >= 0, native)
         for side, combo in enumerate(game.move):
             self.assertEqual([combo.itemData(i) for i in range(combo.count())],
                              list(game.match.battle.actions(side)))
@@ -452,6 +454,76 @@ class Desktop(unittest.TestCase):
         self.assertFalse(game.advance.isEnabled())
         self.assertTrue(game.undo.isEnabled())
 
+    def test_battle_formation_keeps_unselected_members_separate(self):
+        from liveboard.text_arena import Formation
+        from pvp.session import Match
+        body = Match(experimental=True,standby=[[3022,3378],[]])
+        form = Formation(body.setup,self.view)
+        self.addCleanup(form.close)
+        self.assertEqual(form.settings()['standby'],[[3022,3378],[]])
+        form.standby[1].setText('神流、圣光格劳瑞')
+        self.assertEqual(form.settings()['standby'][1],[4982,4004])
+        self.assertEqual([m['uid'] for m in form.settings()['right']],body.setup['right'])
+        form.mode.setCurrentIndex(0)
+        self.assertNotIn('standby',form.settings())
+
+    def test_native_arena_replacement_undo_and_history(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from pvp import session, text_session
+        from liveboard import text_arena
+        if not text_session.resolve_binary():
+            self.skipTest('需要 C++ 文字裁判')
+        game = text_arena.Arena()
+        self.addCleanup(game.close)
+        self.assertIn('C++',game.windowTitle())
+        game.rebuild(left=[2724,4982],right=[2724],experimental=True)
+        for side,action in enumerate((23976, 'wait')):
+            game.move[side].setCurrentIndex(game.move[side].findData(action))
+        game.advance.click()
+        self.assertEqual(game.advance.text(),'锁定对方行动')
+        self.assertFalse(game.move[0].isEnabled())
+        self.assertIsNone(game.move[0].currentData())
+        self.assertTrue(game.move[1].isEnabled())
+        before=game.match.battle.snapshot()
+        game.advance.click()
+        self.assertEqual(game.advance.text(),'确认补位')
+        self.assertTrue(game.move[0].isEnabled())
+        self.assertFalse(game.move[1].isEnabled())
+        self.assertEqual(game.move[1].currentText(),'已锁定行动')
+        self.assertFalse(game.save_btn.isEnabled())
+        self.assertEqual(game.match.battle.snapshot(),before)
+        self.assertEqual(len(game.match.steps),1)
+        game.undo.click()
+        self.assertTrue(game.move[1].isEnabled())
+        self.assertEqual(len(game.match.steps),1)
+        game.advance.click()
+        game.advance.click()
+        self.assertTrue(game.match.battle.committed(1))
+        self.assertFalse(game.move[1].isEnabled())
+        game.undo.click()
+        self.assertIn('C++',game.windowTitle())
+        self.assertEqual(game.match.battle.snapshot(),before)
+        self.assertTrue(game.move[1].isEnabled())
+        with TemporaryDirectory() as tmp:
+            native=Path(tmp)/'原生.json'
+            old=Path(tmp)/'旧版.json'
+            game.match.save(native)
+            first=session.Match()
+            first.play(38566,38551)
+            first.save(old)
+            for path, engine in ((old,'Python'),(native,'C++')):
+                with patch.object(text_arena.QFileDialog,'getOpenFileName',return_value=(str(path),'')), \
+                     patch.object(text_arena.QMessageBox,'warning') as error:
+                    game.load()
+                    error.assert_not_called()
+                self.assertIn(engine,game.windowTitle())
+                self.assertEqual(session.canonical(game.match.steps),json.loads(path.read_text('utf8'))['steps'])
+                game.restart()
+                self.assertIn(engine,game.windowTitle())
+                self.assertFalse(game.match.steps)
+
     def test_text_arena_replacement_undo_and_damage_trace(self):
         from liveboard.text_arena import Arena
         game = Arena()
@@ -460,18 +532,27 @@ class Desktop(unittest.TestCase):
         for q, command in zip(game.move, [38567,28318]):
             q.setCurrentIndex(q.findData(command))
         game.advance.click()
-        self.assertIn('补位', game.advance.text())
+        self.assertEqual(game.advance.text(),'锁定我方行动')
         self.assertTrue(game.move[0].isEnabled())
+        self.assertFalse(game.move[1].isEnabled())
+        self.assertIsNone(game.move[1].currentData())
+        chosen=game.move[0].currentData()
+        game.advance.click()
+        self.assertIn('补位', game.advance.text())
+        self.assertFalse(game.move[0].isEnabled())
+        self.assertTrue(game.move[1].isEnabled())
         self.assertEqual(game.move[1].count(), 2)
         game.details.click()
         self.assertIn('净扣血', game.events.toPlainText())
         game.move[1].setCurrentIndex(game.move[1].findData('switch:2'))
         game.advance.click()
         self.assertEqual(game.match.battle.turn, 2)
+        self.assertEqual(game.match.steps[-1]['commands'],[chosen,'switch:2'])
         self.assertFalse(game.move[0].isEnabled())
         game.undo.click()
-        self.assertIn('补位', game.advance.text())
-        self.assertEqual(game.move[1].count(), 2)
+        self.assertEqual(game.advance.text(),'锁定我方行动')
+        self.assertIsNone(game.move[1].currentData())
+        self.assertIsNotNone(chosen)
 
     def test_offline_terms_default_to_current_move_and_can_find_soul(self):
         from liveboard.text_arena import Arena

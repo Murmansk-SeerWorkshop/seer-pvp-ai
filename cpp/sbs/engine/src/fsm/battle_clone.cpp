@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <fsm/battle_clone.h>
 
@@ -414,6 +415,7 @@ std::unique_ptr<BattleCloneBranch> BattleClone::owned_from_pause(
     COPY(current_player_id_); COPY(operation_log_); COPY(moves_log_); COPY(operation_collected);
     COPY(failed_attempts); COPY(max_rounds); COPY(finish_flag); COPY(finish_alive_snapshot);
     COPY(settlement_treated_alive); COPY(anomaly_rounds_frozen); COPY(host_side);
+    COPY(astra_host_tie); COPY(astra_end_initiative);
     COPY(deferred_switch_slot); COPY(forced_expel_pending);
 #undef COPY
     error.clear();

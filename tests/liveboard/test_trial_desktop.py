@@ -223,7 +223,10 @@ class TrialDesktop(unittest.TestCase):
         self.assertEqual(len(item['moves']), 4)
         game = self.dialog(ui.Arena)
         game.rebuild(left=[item], right=[4861], experimental=True)
-        self.assertEqual(game.move[0].count(), 4)
+        commands = [game.move[0].itemData(i) for i in range(game.move[0].count())]
+        self.assertEqual([c for c in commands if type(c) is int], item['moves'])
+        self.assertEqual([c for c in commands if type(c) is not int],
+                         ['wait'] if getattr(game.match.battle, 'backend', None) == 'cpp' else [])
         self.assertNotIn(38236, game.match.battle.front(1).skills)
         palette = self.dialog(ui.Loadout, 4861, None, experimental=True)
         self.assertTrue(all(select.findData(38236) < 0 for select in palette.slots))
@@ -320,7 +323,8 @@ class TrialDesktop(unittest.TestCase):
         game = self.dialog(ui.Arena)
         self.assertFalse(game.trial_banner.isHidden())
         self.assertIn('242', game.windowTitle())
-        game.rebuild(left=[3437], right=[4364], experimental=True, seed=2)
+        # TRIAL_FORMAT and the partial coverage notes belong to the Python verifier.
+        game.rebuild(left=[3437], right=[4364], experimental=True, seed=2, engine='python')
         self.assertFalse(game.trial_banner.isHidden())
         self.assertIn('试验', game.windowTitle())
         u = game.match.battle.front(0)
@@ -373,7 +377,7 @@ class TrialDesktop(unittest.TestCase):
             game.move[0].setCurrentIndex(game.move[0].findData('switch:1'))
             self.assertNotIn('部分接入', game.move_notes[0].text())
         formation = self.dialog(ui.Formation, game.match.setup, game)
-        game.rebuild(**formation.settings())
+        game.rebuild(**formation.settings(), engine='python')
         self.assertNotIn('旧版规则', game.windowTitle())
         self.assertIn('部分接入', game.soul_notes[0].text())
         game.move[0].setCurrentIndex(game.move[0].findData(31846))
@@ -556,6 +560,37 @@ class TrialDesktop(unittest.TestCase):
                 warning.assert_called_once()
         self.assertIs(game.match, previous)
         self.assertEqual(game.trial_banner.isHidden(), not previous.battle.experimental)
+
+    def test_referee_choice_is_local_and_respects_the_archive(self):
+        ui = self.ui
+        game = self.dialog(ui.Arena)
+        cfg = self.dialog(ui.Formation, game.match.setup, game)
+        self.assertEqual(cfg.referee.currentData(), 'auto')
+        cfg.referee.setCurrentIndex(cfg.referee.findData('python'))
+        self.assertNotIn('engine', cfg.settings())
+        # Exercise a real Qt modal dialog. Replacing virtual methods on a
+        # PySide class can invalidate Qt's mapping of signals to slots.
+        from PySide6.QtCore import QTimer
+
+        def select_verifier():
+            form = self.app.activeModalWidget()
+            form.referee.setCurrentIndex(form.referee.findData('python'))
+            form.accept()
+
+        QTimer.singleShot(0, select_verifier)
+        game.configure()
+        self.assertIsInstance(game.match, ui.Match)
+        game.restart()
+        self.assertIn('Python', game.windowTitle())
+        if ui.text_session.resolve_binary():
+            cfg.referee.setCurrentIndex(cfg.referee.findData('cpp'))
+            game.rebuild(engine=cfg.current_engine(), **cfg.settings())
+            self.assertIn('C++', game.windowTitle())
+            self.assertIn('Python 验证', game.trial_banner.text())
+            self.assertNotIn('未实现', game.soul_notes[0].text())
+            game.step()
+            game.back()
+            self.assertEqual(game.match.record()['format'], ui.text_session.CPP_FORMAT)
 
     def test_compact_layouts_preserve_controls(self):
         ui = self.ui

@@ -1,5 +1,5 @@
-// Optional diagnostic for the pinned SeerAPI manifest. Only the test binary
-// can replace a move or an icon. The worker never accepts arbitrary skills.
+// Diagnostic on the pinned SeerAPI manifest. This harness can isolate each
+// move. The text worker only accepts catalogued moves and owned icons.
 // A mark/skill cross-product is a stress check and may include generations
 // that cannot be equipped together. A legal cast is not evidence of accuracy.
 namespace learnset {
@@ -21,6 +21,8 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     auto& repo=official_data::OfficialDataStore::instance().repository();
     std::set<Key> requested,cast,hit;
     std::set<std::pair<int,int>> moves,icons,used_moves,used_marks;
+    std::set<std::pair<int,int>> absent_marks;
+    std::set<std::pair<int,int>> absent_effects;
     int runs=0,locked=0,unavailable=0,setups=0;
     Json errors=Json::array();
     for (const auto& unit: rows) {
@@ -59,6 +61,21 @@ int sweep(const Roster& pool,const fs::path& manifest) {
                             for (int i=0;i<5;++i) if (p.skills[i].id==move) slot=i;
                             if (p.skills[slot].id!=move) p.skills[slot]=Skills(move);
                             require(p.skills[slot].id==move,"skill ID");
+                            if (!p.soulMark.has_program_ || p.soulMark.program_.empty())
+                                absent_marks.insert({uid,eid});
+                            const auto& skill=p.skills[slot];
+                            const auto& effects=row.at("effects");
+                            const auto label="manifest move " + std::to_string(move);
+                            require(row.at("power")==skill.power, label + " power");
+                            require(effects.size()==skill.rawEffectRecords.size(), label + " count");
+                            for (size_t i=0; i<effects.size(); ++i) {
+                                const auto& actual=skill.rawEffectRecords[i];
+                                require(effects.at(i).at(0)==actual.effect_id &&
+                                        effects.at(i).at(1)==actual.args, label + " effect arguments");
+                            }
+                            const auto bound=Registries::bindings(skill);
+                            for (const auto& raw:skill.rawEffectRecords)
+                                if (!bound.contains(raw.effect_id)) absent_effects.insert({move,raw.effect_id});
                         },[=](ElfPet& p) {
                             if (move==38523) instant_kill_trait(p);
                         });
@@ -128,7 +145,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     std::vector<Key> skipped, missed;
     std::ranges::set_difference(requested,cast,std::back_inserter(skipped));
     std::ranges::set_difference(cast,hit,std::back_inserter(missed));
-    Json report={{"pairs",moves.size()},{"moves_used",used_moves.size()},{"marks",icons.size()},
+    Json report={{"absent_marks",absent_marks},{"absent_effects",absent_effects},{"pairs",moves.size()},{"moves_used",used_moves.size()},{"marks",icons.size()},
         {"marks_used",used_marks.size()},{"combinations",requested.size()},{"tries",runs},
         {"casts",cast.size()},{"hits",hit.size()},{"not_cast",skipped},{"not_hit",missed},
         {"unavailable",unavailable},{"setup_turns",setups},{"locked",locked},{"errors",errors}};
@@ -137,7 +154,7 @@ int sweep(const Roster& pool,const fs::path& manifest) {
     // 38319 has no usable PP with old icon 987. Its current version must
     // actually fire. The other two are explicit carried-only attacks.
     const std::vector<Key> zero_accuracy = {{4364,1588,35847}, {4364,2080,35847}};
-    return errors.empty() && unavailable==0 && skipped==zero_pp && missed==zero_accuracy &&
+    return absent_marks.empty() && absent_effects.empty() && errors.empty() && unavailable==0 && skipped==zero_pp && missed==zero_accuracy &&
         used_moves.size()==4756 &&
         used_marks.size()==302 ? 0 : 1;
 }

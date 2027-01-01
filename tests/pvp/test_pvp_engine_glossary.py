@@ -462,7 +462,7 @@ class FinalWings(unittest.TestCase):
 class VersionedRules(unittest.TestCase):
     def test_new_matches_use_the_reviewed_resolver(self):
         m = Match([2724], [4468], experimental=True)
-        self.assertEqual(m.setup['rules_version'], 15)
+        self.assertEqual(m.setup['rules_version'], 16)
         self.assertTrue(m.battle.front(0).value('幻影留命'))
         self.assertTrue(m.battle.front(1).charges['永昌玺'])
 
@@ -1790,20 +1790,21 @@ class HeroesGlory(unittest.TestCase):
     def test_gain_once_and_no_healing_on_return(self):
         m = Match([4800, 2724], [NEUTRAL, 2987], experimental=True)
         u = m.battle.front(0)
-        self.assertEqual((u.hp, u.maxhp), (454, 454))
+        self.assertEqual((u.hp, u.maxhp), (508, 508))
         u.hp -= 37
         m.play('switch:1', 'switch:1')
         m.play('switch:0', 'switch:0')
-        self.assertEqual((u.hp, u.maxhp), (417, 454))
+        self.assertEqual((u.hp, u.maxhp), (471, 508))
 
-    def test_custom_panel_and_uncertain_or_zero_layers(self):
+    def test_rule_15_custom_panel_and_uncertain_or_zero_layers(self):
         for allies, spa, layers, cap in (([2724, 4866], 204, 2, 831),
                                         ([2724, 4866], 100, 2, 800),
                                         ([dict(uid=3507, soul=817)], 204, 0, 800),
                                         ([4946], 204, None, 800)):
             with self.subTest(allies=allies, spa=spa):
                 panel = dict(hp=800, atk=100, spa=spa)
-                b = Battle([dict(uid=4800, panel=panel), *allies], [NEUTRAL], experimental=True, audit=True)
+                b = Battle([dict(uid=4800, panel=panel), *allies], [NEUTRAL],
+                           experimental=True, audit=True, rules_version=15)
                 u = b.front(0)
                 self.assertEqual(u.memory.get('英雄之耀'), layers)
                 self.assertEqual((u.hp, u.maxhp, panel['hp']), (cap, cap, 800))

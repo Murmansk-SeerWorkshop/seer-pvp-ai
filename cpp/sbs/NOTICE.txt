@@ -13,6 +13,10 @@ under engine/ before local edits, with LF line endings. Existing copyright
 and modification notices are retained. Files with AstraSeer changes carry
 a notice at the top. Changes cover turn order, switching, match end, skill
 and soul effects, damage, recovery, resistance, team suits and titles.
+The text interface adds variable party sizes, validated custom lineups,
+explicit tie and end-order options, offline event reporting and replay
+checks. Core changes include per-effect resistance handling, skill data
+and historical soul variants. Rebuild the matching plugins with the core.
 The local Shenliu supplement uses SeerAPI/api-data at revision
 ec2cf6bf408f9e87b10b8f10266a56981bb047d8 (pet 4982, soulmark 2183,
 glossary 609-620). See ../../data/roster/supplement.json and ../../docs/shenliu.md.

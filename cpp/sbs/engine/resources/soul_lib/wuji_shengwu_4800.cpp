@@ -8,8 +8,7 @@
 //     自身获得1层英雄之耀，每有1个含有的其他精灵，自身失去1层英雄之耀；
 //     自身位于出战背包时双方精灵登场时受到砥砺1回合，触发成功则获得3回合亮节，
 //     未触发则被附加3回合威怯」
-//   英雄之耀：印记**下场保留**；解析帖——检测每个其他精灵的**魂印+特性**：与异常无关 → +1、
-//   含概率≤50%的异常附加 → -1（>50% 不加不减）；官方"无魂印无特性也给层"是 bug，不照抄（§三.3）。
+//   AstraSeer 规则 16 采用固定五层，换下保留。开局不读取队友的魂印或通用特性。
 //   砥砺（37，附属类异常，异常线批 4 已落地）：登场者被挂 1 回合；"触发成功" = 附加落地
 //   （可被免疫响应）；成功 → 圣武 +3 回合亮节、失败 → +3 回合威怯。圣武**在场时不触发**
 //   （"位于出战背包时"）。
@@ -19,7 +18,7 @@
 //   武诛：**下场不保留**。持有者 vs 圣武先制 -2；体力>1/2 受攻伤害 +50%、<1/2 造成 -50%（乘法）；
 //   圣武攻击持有者吃五条（每回合+20% 加法 / 视强为弱 / 自身弱化视为对手 / 护盾护罩每100+10%
 //   乘法 / 穿攻击免疫成功→威怯3回合），用后消除武诛。
-//   英耀每层：其他能力值（防/特防/速）+ 双攻差值×15%（战斗开始一次定死）；
+//   英耀每层：体力及上限、双防、速度 + 双攻差值×15%（合计后取整，战斗开始一次）；
 //   圣武登场时为对手附加 N 回合武诛。
 //   攻击 rider（所有攻击技能）：无视对手双防提升（必修14 第3类）、无视护盾承伤
 //   （ws.ignore_shield）、无视攻击免疫（PENETRATE_ATTACK 窗口凭证）。
@@ -58,29 +57,7 @@ constexpr int kWuzhuPerRoundPct = 20;    // 武诛五条之1：每回合 +20%（
 constexpr int kHoodBonusStep = 10;       // 武诛五条之4：每 100 点护盾护罩 +10%（乘法）
 constexpr int kYaoBoostPct = 15;         // 英耀每层：双攻差值的 15%
 
-// ══════════════════════════════════════════════════════════════════════════
-// TraitMeta（英耀计数与将来的亮节降零层共用的"异常附加"元数据；§2.5 步 1）
-// ══════════════════════════════════════════════════════════════════════════
-
-struct AnomalyAttachMeta {
-    bool has_attach = false;
-    int prob_permille = 0;   // 附加概率（千分点）
-};
-
-// 特性侧：接触毒三族（静电/颤栗/战栗/火热/极寒/带电/高热/冰冷/阴森）= 有附加、
-// 概率 args[0] 百分点（3~8 → 30~80‰，恒 ≤500 → 恒为"脏"）；其余族无异常附加
-// （瞬杀/虚无/概率强化弱化等解析帖点名的"干净"项全部天然落在这里）。
-inline AnomalyAttachMeta trait_anomaly_meta(const EffectiveTrait& t) {
-    AnomalyAttachMeta meta;
-    if (t.kind == TraitKind::ActivePoisonPhysical || t.kind == TraitKind::ActivePoisonSpecial
-        || t.kind == TraitKind::PassivePoison) {
-        meta.has_attach = true;
-        meta.prob_permille = t.args[0] * 10;
-    }
-    return meta;
-}
-
-// ══════════════════════════════════════════════════════════════════════════
+constexpr int kOpeningLayers = 5;
 
 ElfPet* shengwu_pet(BattleContext* ctx, int owner) {
     if (!ctx || owner < 0 || owner > 1) {
@@ -134,38 +111,13 @@ void astra_glory(BattleContext* ctx, int owner, int slot) {
     // ① 英雄之耀计数（每个 4800 各一场一次；镜像按 owner 分槽）
     if (!ctx->plugin_storage.count(kOnceCountBase + owner)) {
         ctx->plugin_storage.emplace(kOnceCountBase + owner, true);
-        const int self_slot = ctx->find_pet_with_soulmark(owner, kWujiMarkId);
-        int layers = 0;
-        for (int slot = 0; slot < 6; ++slot) {
-            if (slot == self_slot || ctx->is_vanished(owner, slot)) {
-                continue;   // "其他精灵"；消逝不计
-            }
-            const ElfPet& mate = ctx->seerRobot[owner].elfPets[slot];
-            if (mate.id <= 0) continue;
-            const EffectiveTrait trait = effective_trait_from_common(mate.commonTrait);
-            const AnomalyAttachMeta meta = trait_anomaly_meta(trait);
-            const int id = mate.soulMark.id;
-            const bool low = (mate.id == 3434 && id == 1034) ||
-                (mate.id == 3507 && (id == 1104 || id == 2109)) ||
-                (mate.id == 3584 && id == 1169) || (mate.id == 3766 && id == 2365) ||
-                (mate.id == 3797 && id == 2347) || (mate.id == 3806 && id == 1385) ||
-                (mate.id == 3816 && id == 1399) || (mate.id == 3840 && id == 1427) ||
-                (mate.id == 3941 && id == 2220) || (mate.id == 4163 && id == 1753) ||
-                (mate.id == 4521 && id == 2129) || (mate.id == 4663 && id == 2262) ||
-                (mate.id == 4972 && id == 2576);
-            layers += (low || (meta.has_attach && meta.prob_permille <= 500)) ? -1 : 1;
-        }
-        if (layers < 0) {
-            layers = 0;   // §三.2 默认：层数钳 0
-        }
-        self->soulmark_storage[kWujiYaoltKey] = layers;
-
+        self->soulmark_storage[kWujiYaoltKey] = kOpeningLayers;
 
         const int atk = self->numericalProperties[NumericalPropertyIndex::PHYSICAL_ATTACK];
         const int spa = self->numericalProperties[NumericalPropertyIndex::SPECIAL_ATTACK];
-        const int boost = std::abs(atk - spa) * kYaoBoostPct * layers / 100;
+        const int boost = std::abs(atk - spa) * kYaoBoostPct * kOpeningLayers / 100;
         if (boost > 0) {
-            g_core->raise_max_hp_flat(ctx, owner, self_slot, boost);
+            g_core->raise_max_hp_flat(ctx, owner, slot, boost);
             self->hp += boost;
             self->numericalProperties[NumericalPropertyIndex::DEFENSE] += boost;
             self->numericalProperties[NumericalPropertyIndex::SPECIAL_DEFENSE] += boost;

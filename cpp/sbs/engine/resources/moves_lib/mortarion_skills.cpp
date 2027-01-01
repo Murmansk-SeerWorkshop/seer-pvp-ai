@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include "use_window.h"
 // 莫塔里安 4541 技能组（2026-09-20）
@@ -445,44 +446,34 @@ EffectResult effect_717_drain_window(BattleContext* ctx, const EffectArgs& args)
     return EffectResult::kOk;
 }
 
-// ── 602 {0}回合内若自身使用攻击技能则对手特防-1、速度-1 ──
-// （官方模板 {1}/{2}/{3} 为可变槽，莫塔里安禁缚悼文取值 = 自身使用攻击技能→对手特防/速度-1）
-EffectResult effect_602_drop_tick(BattleContext* ctx, const EffectArgs& args) {
-    if (!ctx || !args.int_args || args.int_count < 2 || !g_core || !g_core->stat_drop) {
-        return EffectResult::kOk;
-    }
-    const int owner = args.int_args[0];
-    const int target = args.int_args[1];
-    if (owner < 0 || owner > 1 || target < 0 || target > 1) {
-        return EffectResult::kOk;
-    }
-    if (!selected_skill_is_attack(ctx, owner)) {
-        return EffectResult::kOk;   // 仅"使用攻击技能"才触发
-    }
-    g_core->stat_drop(ctx, target, /*stat=*/3 /*特防*/, 1, owner);
-    g_core->stat_drop(ctx, target, /*stat=*/4 /*速度*/, 1, owner);
+// SeerAPI 602 / 607. Param 9 indexes [opponent, self] for both the
+// reacting skill user and the recipient. A cancelled selection is not a use.
+template<int Id>
+EffectResult use_stat_window(BattleContext* ctx, const EffectArgs& args) {
+    EFFECT_ARG_GUARD(ctx && args.int_count == 11 && args.int_args[2] > 0 &&
+        unsigned(args.int_args[3]) < 2 && unsigned(args.int_args[4]) < 2,
+        Id, args, "expected duration, user, target and six levels");
+    const int s = args.int_args[0];
+    const int actor = args.int_args[3] ? s : 1-s;
+    const int target = args.int_args[4] ? s : 1-s;
+    std::array<int,6> levels{};
+    std::copy_n(args.int_args+5, 6, levels.begin());
+    limited_skill::during(ctx, s, Id, EventType::EVENT_SKILL_USED, args.int_args[2],
+        [=](BattleContext* c, const BattleEvent& event) {
+            if (event.actor != actor || event.used_attribute != (Id == 607) ||
+                c->getPet(s).hp <= 0 || c->getPet(target).hp <= 0) return;
+            constexpr int stat[] = {0,2,1,3,4,5};
+            for (int i=0; i<6; ++i) {
+                if (levels[i] < 0 && target != s)
+                    g_core->stat_drop(c,target,stat[i],-levels[i],s);
+                else if (levels[i])
+                    g_core->stat_change(c,target,stat[i],levels[i]);
+            }
+        });
     return EffectResult::kOk;
 }
-
-EffectResult effect_602_attack_drop_window(BattleContext* ctx, const EffectArgs& args) {
-    if (!ctx || !args.int_args || args.int_count < 3) {
-        return EffectResult::kOk;
-    }
-    const int owner = args.int_args[0];
-    const int target = args.int_args[1];
-    const int rounds = args.int_args[2] > 0 ? args.int_args[2] : 3;
-    if (owner < 0 || owner > 1 || target < 0 || target > 1) {
-        return EffectResult::kOk;
-    }
-    Effect wrapper(602, 0, owner, /*left_round=*/-1,
-                   EffectArgs(std::vector<int>{owner, target}), &effect_602_drop_tick);
-    auto ce = std::make_unique<ContinuousEffect>(
-        wrapper, State::BATTLE_ROUND_START, owner, rounds, ctx->round_effect_start_round(owner, rounds));
-    ce->source_id_ = 602;
-    ce->scope_ = EffectScope::ON_STAGE;
-    ctx->register_skill_effect(State::BATTLE_ROUND_START, owner, std::move(ce));
-    return EffectResult::kOk;
-}
+static auto& use_attack = use_stat_window<602>;
+static auto& use_attribute = use_stat_window<607>;
 
 // ── 1077 {0}回合内对手使用攻击技能后使对手{1}，未触发则对手下{2}回合属性技能命中效果失效 ──
 
@@ -561,4 +552,5 @@ EffectResult effect_1077_attack_punish(BattleContext* ctx, const EffectArgs& arg
     SKILL_EFFECT(157, effect_157_retaliate_drop);            // 受攻击→对手防/特防/命中-1
     SKILL_EFFECT(1910, effect_1910_boost_hood_double);       // 全属性+1护罩时翻倍
     SKILL_EFFECT(717, effect_717_drain_window);              // 吸1/3低于1/2翻倍
-    SKILL_EFFECT(602, effect_602_attack_drop_window);        // 用攻击技能→对手特防/速度-1
+    SKILL_EFFECT(602, use_attack);
+    SKILL_EFFECT(607, use_attribute);

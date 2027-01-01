@@ -47,12 +47,14 @@ endif()
 # Compile exactly the reviewed files in this checkout, never code from external inputs.
 file(GLOB_RECURSE engine_sources CONFIGURE_DEPENDS "${here}/engine/*")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${here}/session.hpp" "${here}/roster.hpp" "${here}/runtime.hpp" "${here}/text.hpp" "${here}/referee.cpp"
     "${here}/prepare.py" "${here}/catalog.py" "${here}/upstream.sha256" ${engine_sources}
     ${SBS_DATABASE} ${SBS_ARCHIVE})
-execute_process(COMMAND ${py} "${here}/prepare.py" ${inputs} --output "${src}"
+execute_process(COMMAND ${py} "${here}/prepare.py" ${inputs} --output "${src}" --revision "${out}/revision.hpp"
                 COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(astra_catalog
     COMMAND ${py} "${here}/catalog.py" "${catalog}"
+    COMMAND ${py} "${here}/catalog.py" "${out}/choices.json" --choices
     VERBATIM)
 if(SEERAPI AND BUILD_TESTING)
     add_custom_target(astra_terms
@@ -93,7 +95,7 @@ endforeach()
 
 function(referee target source)
     add_executable(${target} "${source}")
-    target_include_directories(${target} PRIVATE "${here}" "${src}/resources")
+    target_include_directories(${target} PRIVATE "${here}" "${out}" "${src}/resources")
     target_compile_definitions(${target} PRIVATE ASTRA_ROOT="${out}" ASTRA_DB="${db}"
                                ASTRA_CATALOG="${catalog}" ASTRA_TERMS="${terms}")
     target_link_libraries(${target} PRIVATE astra_battle)
@@ -122,13 +124,14 @@ if(BUILD_TESTING)
     add_test(NAME menu COMMAND astra_menu)
     add_test(NAME mechanics COMMAND astra_mechanics)
     add_test(NAME protocol COMMAND ${py} "${here}/tests/protocol.py" "$<TARGET_FILE:astra_sbs>")
+    add_test(NAME text_sessions COMMAND ${py} "${here}/tests/protocol.py" "$<TARGET_FILE:astra_sbs>" --text-sweep)
     add_test(NAME openings COMMAND ${py} "${here}/tests/protocol.py" "$<TARGET_FILE:astra_sbs>" --sweep)
     if(SEERAPI)
         add_dependencies(astra_mechanics astra_terms)
         add_test(NAME learnset COMMAND astra_mechanics --learnset)
     endif()
     if(NOT SBS_DATABASE AND NOT SBS_ARCHIVE)
-        set_tests_properties(menu mechanics protocol openings PROPERTIES DISABLED TRUE)
+        set_tests_properties(menu mechanics protocol openings text_sessions PROPERTIES DISABLED TRUE)
         if(SEERAPI)
             set_tests_properties(learnset PROPERTIES DISABLED TRUE)
         endif()

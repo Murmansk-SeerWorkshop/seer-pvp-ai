@@ -23,6 +23,16 @@ def native_roster():
     return pool
 
 
+CHOICES = "36f6e73d127829ecf1bb3e2ba05ed84af1fdd0e8cdaece36eb5b65aecd20bbef"
+
+
+def choices():
+    table = {str(uid): [[s["id"] for s in row["souls"]],
+                        *[sorted(m["id"] for m in row["skills"] if catalog.skill(uid, m["id"], experimental=True).fifth == fifth)
+                          for fifth in (False, True)]] for uid, row in native_roster().items()}
+    return json.dumps(table, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
 def defaults() -> bytes:
     effects = terms.references()["skills"]
     roster = []
@@ -91,11 +101,15 @@ def learnset(root: Path) -> bytes:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--seerapi", type=Path, help="export optional diagnostic inputs instead")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--choices", action="store_true", help="export owner, icon and skill slot whitelist")
+    mode.add_argument("--seerapi", type=Path, help="export optional diagnostic inputs instead")
     args = parser.parse_args()
-    if state.CURRENT_RULES not in (13, 14, 15) or len(native_roster()) != 242:
-        raise SystemExit("expected Python rule 13, 14 or 15 and the 242-species catalog")
-    if args.seerapi:
+    if state.CURRENT_RULES not in (13, 14, 15, 16) or len(native_roster()) != 242:
+        raise SystemExit("expected Python rules 13–16 and the 242-species catalog")
+    if args.choices:
+        data, expected = choices(), CHOICES
+    elif args.seerapi:
         data, expected = learnset(args.seerapi.resolve(strict=True)), LEARNSET
     else:
         data, expected = defaults(), CATALOG

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // core_api() — 填充 Core→插件 的函数指针集合（真实原语实现地址）。
 //
@@ -50,6 +51,7 @@ const char* first_empty_slot(const CoreApi& api) {
     if (!api.sample_legacy_range) return "sample_legacy_range";
     if (!api.apply_anomaly) return "apply_anomaly";
     if (!api.apply_anomaly_checked) return "apply_anomaly_checked";
+    if (!api.apply_anomaly_no_resist) return "apply_anomaly_no_resist";
     if (!api.apply_anomaly_ancient_checked) return "apply_anomaly_ancient_checked";
     if (!api.apply_anomaly_raw_checked) return "apply_anomaly_raw_checked";
     if (!api.break_round_effects) return "break_round_effects";
@@ -164,6 +166,7 @@ const CoreApi& core_api() {
                                  /*chance_pct=*/-1, ChanceSource::Skill);
         };
         a.apply_anomaly_checked = &apply_anomaly;
+        a.apply_anomaly_no_resist = &apply_anomaly_no_resist;
         a.apply_anomaly_ancient_checked = &apply_anomaly_ancient;
         a.apply_anomaly_raw_checked = &apply_anomaly_raw;
         a.break_round_effects = &break_round_effects;

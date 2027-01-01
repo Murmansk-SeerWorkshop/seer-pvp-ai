@@ -59,7 +59,7 @@ class Play(TestCase):
         from pvp.session import Match
         with TemporaryDirectory() as folder:
             path = Path(folder)/'模拟.json'
-            report = self.run_cli('--auto','--left','帝皇之戎,4766','--right','3432，4946',
+            report = self.run_cli('--engine','python','--auto','--left','帝皇之戎,4766','--right','3432，4946',
                                   '--seed','789','--limit','3','--save',str(path))
             self.assertIn('帝皇之戎', report)
             self.assertIn('校验通过', self.run_cli('--replay',str(path)))

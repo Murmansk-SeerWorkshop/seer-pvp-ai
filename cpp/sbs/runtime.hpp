@@ -14,6 +14,7 @@
 
 #include <sqlite3.h>
 #include <entities/pet_factory.h>
+#include <numerical-calculation/calculation.h>
 #include <entities/soul_mark_manager.h>
 #include <entities/suit_manager.h>
 
@@ -100,7 +101,25 @@ struct Registries {
         souls.insert(marks.begin(), marks.end());
     }
 
-    void verify(const ElfPet& pet) const {
+    // Also check the non-default learnset in tests. Empty effect lists
+    // are valid on basic moves. 1538 is consumed directly by calculateDamage.
+    static std::set<int> bindings(const Skills& skill) {
+        std::set<int> bound;
+        for (const auto& [branch, nodes] : skill.effectBranches)
+            for (const auto& node : nodes)
+                if (node.effect.logic) bound.insert(node.effect.id);
+        for (const auto& node : skill.selection_effects_)
+            if (node.effect.logic) bound.insert(node.effect.id);
+        for (const auto& [id, handler] : skill.carryEffects)
+            if (handler) bound.insert(id);
+        if (skill.type != SkillType::Attribute && Calculation::borrows_attack(skill))
+            bound.insert(1538);
+        if (skill.penetration_flags.ignore_damage_limit) bound.insert(697);
+        if (skill.penetration_flags.ignore_attack_immunity) bound.insert(699);
+        return bound;
+    }
+
+    void verify(const ElfPet& pet, bool allow_basic = false) const {
         const auto& mark = pet.soulMark;
         const std::string at = " for pet " + std::to_string(pet.id);
         {
@@ -124,21 +143,8 @@ struct Registries {
                 continue;
             }
             // A registry entry by itself does not verify attachment to this move.
-            require(!skill.rawEffectRecords.empty(), "empty effect list" + at);
-            std::set<int> bound;
-            for (const auto& [branch, nodes] : skill.effectBranches)
-                for (const auto& node : nodes)
-                    if (node.effect.logic) bound.insert(node.effect.id);
-            for (const auto& node : skill.selection_effects_)
-                if (node.effect.logic) bound.insert(node.effect.id);
-            for (const auto& [id, handler] : skill.carryEffects)
-                if (handler) bound.insert(id);
-            // Calculation::calculateDamage consumes the raw 1538 record. The
-            // pinned skill loader intentionally skips creating a second node.
-            if (skill.type != SkillType::Attribute && (skill.id == 37964 || skill.id == 37524))
-                bound.insert(1538);
-            if (skill.penetration_flags.ignore_damage_limit) bound.insert(697);
-            if (skill.penetration_flags.ignore_attack_immunity) bound.insert(699);
+            require(allow_basic || !skill.rawEffectRecords.empty(), "empty effect list" + at);
+            const auto bound = bindings(skill);
             for (const auto& raw : skill.rawEffectRecords)
                 require(effects.contains(raw.effect_id) && bound.contains(raw.effect_id),
                         "missing effect " + std::to_string(raw.effect_id) + at);

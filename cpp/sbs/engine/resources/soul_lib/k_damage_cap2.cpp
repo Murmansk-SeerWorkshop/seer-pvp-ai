@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 // K392 锁伤族 CAP 二批 —— effect 928/1191/1938（3 宏 / 3 行）
 
@@ -10,13 +11,13 @@
 //     → db[0]=2（锁伤分母 1/2；500/1/1 属死亡继承子句，工单行外→记档跳过）。
 //   1191 芳馨·茉蕊儿 3613 args[2,1,500,500,1]（kind[4,7,15]）：
 //     「回合开始时，若当回合对手选择使用攻击技能，则使对手随机1个技能PP值归零且当回合
-//       自身受到的攻击伤害不超过最大体力的1/2；|（属性技分支免疫异常+免降 / 死亡继承
-//       500护盾+500护罩+免1次异常——均在工单行外→记档跳过）」
+//       自身受到的攻击伤害不超过最大体力的1/2；属性技时免异常、免弱化。
+//       909 下只出战精灵承接两类盾与一次免异常，不继承强化魂印的体力上限。」
 //     → db[0]=2（锁伤分母）、db[1]=1（PP 归零技数）。
 //   1938 狂沙之主·萨特 4354 args[1,2,2,2,2,1,1]（kind[7,8,9]）：
 //     「回合开始时若自身体力高于最大体力的1/2，则当回合自身受到的攻击伤害不超过自身
 //       最大体力的1/2，战斗阶段结束时若自身体力低于最大体力的1/2则下回合所有技能先制+2
-//       |（同型免异常/黯天之尘等第二句——工单行外→记档跳过）」
+//       | 同型免异常，异型下回合攻击附带黯天之尘，战阶末低体力时消回合。」
 //     → db[1]=2（体力门分母）、db[2]=2（锁伤分母）。
 //
 // ⚠️ 三查记录（a01-kcap 2026-10-26）：①内核 grep 928/1191/1938 无魂印行为硬编码
@@ -75,6 +76,8 @@
 
 
 #include "common.h"
+#include "../entry_window.h"
+#include "../add03_dust.h"
 
 #include <abnormal-system/abnormal-types.h>
 #include <entities/skills.h>
@@ -309,6 +312,11 @@ EffectResult soulmark_1191_round_start(BattleContext* ctx, const EffectArgs& arg
     }
     const int opp = 1 - owner;
     if (!selected_is_attack(ctx, opp)) {
+        if (selected_is_attribute(ctx, opp)) {
+            for (auto type : {ImmunityType::ANOMALY, ImmunityType::STAT_DROP})
+                ctx->grant_immunity(owner, type, coverage_all(), 0, 1, 1191000 + int(type),
+                                    false, EffectScope::ON_STAGE, 0, 1191);
+        }
         return EffectResult::kOk;
     }
     const HostRow row = host_row(ctx, args, 1191);
@@ -339,10 +347,37 @@ EffectResult soulmark_1191_round_start(BattleContext* ctx, const EffectArgs& arg
     return EffectResult::kOk;
 }
 
+// 909. Install the one-use ward before other entry effects. Read the late
+// holder's own row, never the incoming pet or the upgraded mark (2215).
+EffectResult jasmine_successor(BattleContext* c, const EffectArgs& a) {
+    const int side = a.int_args[0], previous = a.int_args[1];
+    if (c->currentState != State::CHOOSE_AFTER_DEATH || c->prev_on_stage_slot[side] != previous)
+        return EffectResult::kOk;
+    const auto& fallen = c->seerRobot[side].elfPets[previous];
+    const auto& row = fallen.soulMark.args.owned_int_args;
+    if (fallen.soulMark.id != 1191 || row.size() < 5) return EffectResult::kOk;
+    auto& p = c->getPet(side);
+    p.shield_bank_.add(ShieldBank::kSoulShieldPriority, row[2], 1191, 0);
+    p.hood_bank_.add(ShieldBank::kSoulShieldPriority, row[3], 1191, 0);
+    c->grant_immunity(side, ImmunityType::ANOMALY, coverage_all(), 0, 0, 1191,
+                      false, EffectScope::ON_STAGE, row[4], 1191);
+    return EffectResult::kOk;
+}
+
+EffectResult jasmine_defeated(BattleContext* c, const EffectArgs& a) {
+    const int s = resolve_owner_from_args(c, a);
+    if (s >= 0 && s <= 1 && c->getPet(s).hp <= 0 && onstage_has_soul_mark(c, s, 1191))
+        entry_window::handoff(c, s, 1191, jasmine_successor);
+    return EffectResult::kOk;
+}
+
 // ════════════════════ 1938 狂沙之主·萨特 ════════════════════
 
 struct Cap2Runtime {
     int armed_epoch = -1;        // arm 每 epoch 一次（开局 early 节点双触发，K1 同款）
+    int last_type = -1;
+    int changed_round = -1;
+    int priority_round = -1;
     bool round_cap_active = false;   // ROUND_START 评出的本回合锁伤门（latch）
 };
 
@@ -369,6 +404,8 @@ EffectResult soulmark_1938_arm(BattleContext* ctx, const EffectArgs& args) {
         return EffectResult::kOk;
     }
     rt.armed_epoch = ctx->pipeline_valid_id[owner];
+    rt.last_type = rt.changed_round = rt.priority_round = -1;
+    rt.round_cap_active = false;
     const HostRow row = host_row(ctx, args, 1938);
     const int cap_denom = db_at(row, 2, 2);
     if (cap_denom <= 0) {
@@ -415,6 +452,47 @@ EffectResult soulmark_1938_round_start(BattleContext* ctx, const EffectArgs& arg
     const int max_hp = resolve_pet_max_hp(self);
     Cap2Runtime& rt = cap2_runtime(ctx, owner);
     rt.round_cap_active = self.hp > 0 && gate_denom > 0 && self.hp * gate_denom > max_hp;
+    if (rt.changed_round >= 0 && rt.changed_round + 1 == ctx->roundCount)
+        add03_dust::give(ctx, owner, add03_dust::timed_dust, ctx->roundCount);
+    return EffectResult::kOk;
+}
+
+// SeerAPI 1578. Use the actual type on the same use event as 2500, keeping
+// the field history local to this visit. Selection alone cannot advance it.
+EffectResult sand_watch(BattleContext* c, const EffectArgs& a) {
+    const int s = resolve_owner_from_args(c, a);
+    const int charges = db_at(host_row(c, a, 1938), 5, 1);
+    c->event_center_.register_watcher(EventType::EVENT_SKILL_USED, s, c->roundCount, 0, false,
+        [s, charges](BattleContext* b, const BattleEvent& e) {
+            if (e.actor != 1-s || b->getPet(s).hp <= 0) return;
+            auto& rt = cap2_runtime(b, s);
+            const int type = b->ws.skill_type_view[1-s];
+            if (rt.last_type == type)
+                b->grant_immunity(s, ImmunityType::ANOMALY, coverage_all(), 0, 0, 1938,
+                                  false, EffectScope::ON_STAGE, charges, 1938);
+            else if (rt.last_type >= 0)
+                rt.changed_round = b->roundCount;
+            rt.last_type = type;
+        }, WatcherScope::ON_STAGE, c->watcher_valid_id[s], 1938);
+    return EffectResult::kOk;
+}
+
+EffectResult sand_end(BattleContext* c, const EffectArgs& a) {
+    const int s = resolve_owner_from_args(c, a);
+    const auto& p = c->getPet(s);
+    const int denominator = db_at(host_row(c, a, 1938), 3, 2);
+    if (p.hp > 0 && p.hp * denominator < resolve_pet_max_hp(p)) {
+        auto& rt = cap2_runtime(c, s);
+        rt.priority_round = c->roundCount + 1;
+        if (rt.changed_round == c->roundCount) g_core->break_round_effects(c, 1-s);
+    }
+    return EffectResult::kOk;
+}
+
+EffectResult sand_priority(BattleContext* c, const EffectArgs& a) {
+    const int s = resolve_owner_from_args(c, a);
+    if (cap2_runtime(c, s).priority_round == c->roundCount && c->roundChoice[s][0] == 1)
+        c->ws.preemptive_level[s] += db_at(host_row(c, a, 1938), 4, 2);
     return EffectResult::kOk;
 }
 
@@ -431,7 +509,11 @@ SOUL_PROGRAM(928, {SoulMarkNodeRef(State::OPERATION_ENTER_EXIT_STAGE, &soulmark_
                     /*boss_invalid=*/true)});   // 免异常子句带（BOSS无效）尾注
 SOUL_PROGRAM(1191, {SoulMarkNodeRef(State::OPERATION_ENTER_EXIT_STAGE, &soulmark_1191_arm,
                      /*once=*/false, /*early=*/true),
-                    SoulMarkNodeRef(State::BATTLE_ROUND_START, &soulmark_1191_round_start)});
+                    SoulMarkNodeRef(State::BATTLE_ROUND_START, &soulmark_1191_round_start),
+                    SoulMarkNodeRef(State::BATTLE_AFTER_DEFEATED, &jasmine_defeated)});
 SOUL_PROGRAM(1938, {SoulMarkNodeRef(State::OPERATION_ENTER_EXIT_STAGE, &soulmark_1938_arm,
                      /*once=*/false, /*early=*/true),
-                    SoulMarkNodeRef(State::BATTLE_ROUND_START, &soulmark_1938_round_start)});
+                    SoulMarkNodeRef(State::OPERATION_ENTER_EXIT_STAGE, &sand_watch),
+                    SoulMarkNodeRef(State::BATTLE_ROUND_START, &soulmark_1938_round_start),
+                    SoulMarkNodeRef(State::BATTLE_FIRST_MOVE_RIGHT, &sand_priority),
+                    SoulMarkNodeRef(State::BATTLE_ROUND_END, &sand_end)});

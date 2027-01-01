@@ -145,6 +145,7 @@ def main() -> None:
     group.add_argument("--database", type=Path)
     group.add_argument("--sources-only", action="store_true")
     parser.add_argument("--engine", type=Path, help="also verify an original upstream checkout")
+    parser.add_argument("--revision", type=Path, help="emit deterministic offline replay identity")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.engine and not args.database:
@@ -157,6 +158,15 @@ def main() -> None:
     if not args.sources_only:
         files[DATABASE] = database(path=args.database, archive=args.archive)
     stage(args.output, files)
+    if args.revision:
+        # Keep match identity independent of local paths, timestamps and compiler.
+        sources_for_replay = dict(files)
+        for name in ("session.hpp", "roster.hpp", "runtime.hpp", "text.hpp", "referee.cpp", "catalog.py"):
+            sources_for_replay[name] = (BASE / name).read_bytes().replace(b"\r\n", b"\n")
+        rows = "".join(f"{sha(value)}  {name}\n" for name, value in sorted(sources_for_replay.items()))
+        header = f'#pragma once\n#define ASTRA_REVISION "{sha(rows.encode())}"\n'.encode("ascii")
+        if not args.revision.exists() or args.revision.read_bytes() != header:
+            args.revision.write_bytes(header)
 
 
 if __name__ == "__main__":

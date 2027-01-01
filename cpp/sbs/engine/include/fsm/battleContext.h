@@ -1924,6 +1924,16 @@ public:
     // （涂蝶砥砺先挂→百鬼登场转化才吃得到）；第二回合起双中切按提交顺序
     // （先切先登场——百鬼必须后切才能转化先登场者挂的砥砺）。
     int host_side = 0;
+    // Optional offline comparisons. Default clients keep the ranked order.
+    bool astra_host_tie = false;
+    bool astra_end_initiative = false;
+    int astra_end_first() const {
+        if (astra_end_initiative) {
+            if (is_second_mover(0)) return 1;
+            if (is_second_mover(1)) return 0;
+        }
+        return host_side;
+    }
     int challenger_side() const { return 1 - host_side; }
     // 首回合双中切的挑战方切换缓冲（房主未提交时先到 → 暂存，两输入齐后按房主→
     // 挑战方应用）；每回合 ROUND_COMPLETION 重置。-1 = 无缓冲。

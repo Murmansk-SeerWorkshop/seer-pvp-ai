@@ -82,6 +82,12 @@ policy.json
 *.7z
 *.rar
 
+# Local player builds and backup copies, even if manually copied here
+backpack.json
+backpack.json.bak
+backpack.json.lock
+backpack.damaged-*.json
+
 # Local C++ dependencies, build trees and game data
 /cpp/sbs/build/
 /cpp/sbs/cmake-build-*/

@@ -209,7 +209,7 @@ class TrialCli(unittest.TestCase):
             self.run_cli('--standard', '--skills', '3665')
         with TemporaryDirectory() as folder:
             path = Path(folder) / '扩展.json'
-            run = self.run_cli('--auto', '--left', '厉魇魔王·咤克斯', '--right', '2724',
+            run = self.run_cli('--engine','python','--auto', '--left', '厉魇魔王·咤克斯', '--right', '2724',
                                '--limit', '1', '--save', str(path))
             self.assertIn('242 只试验版', run)
             self.assertIn('魂印 951 部分接入', run)

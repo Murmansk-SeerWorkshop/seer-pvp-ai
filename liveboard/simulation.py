@@ -1,5 +1,5 @@
 """Read-only phase views of a verified Match. No capture or game-window input."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pvp.session import LABELS, STATS, Match, outcome
 from pvp.trace import verify
@@ -40,6 +40,8 @@ class Member:
 
 
 def _member(u):
+    if hasattr(u, 'tags'):
+        return Member(u.uid,u.name,u.element,u.lead,u.hp,u.maxhp,u.tags)
     tags = []
     if u.reserve:
         tags.append(f'副位{u.reserve.role} {u.reserve.hp}')
@@ -114,6 +116,10 @@ class Timeline:
 
     def _play(self, commands, switch_first=None):
         b = self.match.battle
+        if getattr(b,'backend',None) == 'cpp':
+            self.match.play(*commands,switch_first=switch_first)
+            self._native_frames(b, self.match.steps[-1])
+            return
         self._phase = None
         self._log = self._rules = self._pp = 0
         start = len(self.frames)
@@ -123,6 +129,34 @@ class Timeline:
             self._flush(b, force=len(self.frames) == start)
         finally:
             b.phase_observer = None
+
+    def _native_frames(self, b, step):
+        """Use recorded phase-end HP, never reconstruct damage from messages."""
+        from pvp.native_report import level_tags
+        for x in step['trace']['native']:
+            last = self.frames[-1]
+            active = tuple(x['active'])
+            if any(slot<0 or slot>=len(last.teams[s]) for s,slot in enumerate(active)):
+                continue
+            teams = [list(t) for t in last.teams]
+            for side,slot in enumerate(active):
+                prior = teams[side][slot]
+                role = prior.role if prior.role == b.teams[side][slot].lead else ''
+                teams[side][slot] = replace(prior,hp=x['hp'][side],maxhp=x['max_hp'][side],
+                                            role=role,tags=tuple(level_tags(x['levels'][side])))
+            if not x['events'] and active==last.active and all(
+                    last.front(s).hp == x['hp'][s] and last.front(s).maxhp == x['max_hp'][s]
+                    for s in (0,1)):
+                continue
+            cast = next((e for e in x['events'] if e['kind']=='cast'), None)
+            lines = tuple(x['lines']) or ('场上状态更新',)
+            title = (cast.get('name') if cast else None) or lines[0]
+            self.frames.append(Frame(x['turn'],x['phase'],title,cast['actor'] if cast else None,
+                                     tuple(map(tuple,teams)), active, lines))
+        phase = '终局' if b.done else '等待补位' if b.pending else '等待选招'
+        title = outcome(b) if b.done else phase
+        self.frames.append(Frame(b.turn,phase,title,None,_teams(b),tuple(b.index),
+                                 tuple(step['trace']['net']) or (title,)))
 
     def _boundary(self, b, name):
         if self._phase:

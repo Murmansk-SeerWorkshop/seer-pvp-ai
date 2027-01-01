@@ -7,6 +7,7 @@
 #include <diwang_runtime.h>
 #include <astra_shenliu.h>
 #include <wuji_shengwu_runtime.h>
+#include <gaia_wudao_runtime.h>
 #include <primitives/battle_primitives.h>
 #include <iostream>
 #include <functional>
@@ -969,6 +970,9 @@ void western(const Roster& pool) {
 }
 
 void borrow(const Roster& pool) {
+    require(!Registries::bindings(Skills(10008)).contains(1538), "unrelated attack claims 1538");
+    for (int id : {33903, 37964, 37118, 37524})
+        require(Registries::bindings(Skills(id)).contains(1538), "missing borrow binding");
     auto actual = [&](int id, int slot, int physical, int special) {
         Trial b(pool, id);
         b.large_target();
@@ -1223,6 +1227,63 @@ void cloud_moves(const Roster& pool) {
     require(b.critical[0], "opponent entering triggers cloud critical");
 }
 
+void zero_critical(const Roster& pool) {
+    // Exact zeros in the SeerAPI skill rows differ from null on attributes.
+    for (int move : {36696,37460,38319,38515,38624,38625,38626,38633,38634,38635,38676,38677}) {
+        const Skills m(move);
+        require(m.type!=SkillType::Attribute && m.critical_strike_rate==0.f,
+                "explicit zero critical rate raised on " + std::to_string(move));
+    }
+    require(Skills(10008).critical_strike_rate == 6.25f &&
+            Skills(38707).critical_strike_rate == 6.25f &&
+            Skills(20017).critical_strike_rate == 0.f, "ordinary/attribute crit units changed");
+    for (bool force : {false,true}) {
+        Trial b(pool,neutral_id);
+        b.large_target(1,10000);
+        // 35784 has just 1395 (guaranteed crit when moving first). The
+        // skill-use event would be too late to inject a pre-roll guarantee.
+        auto& skill = b.pet().skills[0];
+        skill = Skills(35784);
+        skill.must_hit = true;
+        skill.critical_strike_rate = 0;
+        b.pet().numericalBase[Stat::SPEED] = b.pet().numericalProperties[Stat::SPEED] = force ? 999 : 1;
+        b.turn(0,1);
+        require(b.c.crit_happened[0]==force, "1395 guaranteed crit is independent of base chance");
+    }
+}
+
+void wrath_blind(const Roster& pool) {
+    // 1097 / 406. Only the second strike's blindness bypasses resistance.
+    int applied = 0;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        bool baseline = false;
+        for (int defense : {0, 1, 2}) {
+            Trial b(pool, 3291, neutral_id, neutral_id, seed);
+            b.large_target(1, 30000);
+            b.pet().on_stage_storage[90302] = 1;  // guarantee the extra strike, not its 50% proc
+            b.pet().skills[3].must_hit = true;
+            if (defense) b.pet(1).resistance.setUncontrolSlot(0, 20, 100);
+            if (defense == 2) b.c.grant_immunity(1, ImmunityType::ANOMALY, coverage_all());
+            b.turn(3);
+            bool hit = b.count(EventType::EVENT_ANOMALY_APPLIED, 1, 20) > 0;
+            if (defense == 0) {
+                baseline = hit;
+                applied += int(hit);
+            } else if (defense == 1) {
+                require(hit == baseline, "1097 blindness changed under resistance");
+            } else {
+                require(!hit, "1097 unexpectedly pierced immunity");
+            }
+        }
+    }
+    require(applied > 0 && applied < 20, "1097 must still roll its chance");
+    Trial normal(pool, neutral_id);
+    normal.pet(1).resistance.setUncontrolSlot(0, 20, 100);
+    apply_anomaly(&normal.c, 1, 20, 2, 0, 100);
+    require(normal.count(EventType::EVENT_ANOMALY_APPLIED, 1, 20) == 0,
+            "ordinary blindness bypassed resistance");
+}
+
 void star_moves(const Roster& pool) {
     Trial b(pool, neutral_id, neutral_id, 3056, 991, {}, {}, outfits(447, 447));
     b.large_target(1);
@@ -1293,15 +1354,19 @@ void glory(const Roster& pool) {
         b.turn();
         require(b.max_hp(hero) == 508, "2436 restored panel after mark expires");
     }
-    for (int ally : {3434, 3507, 3584, 3766, 3797, 3806, 3816, 3840, 3941, 4521, 4663, 4972, 4163}) {
+    // A teammate's soul mark no longer changes the fixed five-layer opening.
+    for (int ally : {3434, 3507, 3584, 3766, 3797, 3806, 3816, 3840, 3941, 4521, 4663, 4972,
+                     4163, 3406, 3532, 4001, 4657, 4716, 4938, 4946, 4982}) {
         Trial b(pool, 4800, neutral_id, ally);
-        // 4163 uses its current 70% version. Only the older mark gives 50%.
-        const int layers = ally == 4163 ? 5 : 3;
         const auto& p = b.pet();
-        require(std::any_cast<int>(p.soulmark_storage.at(kWujiYaoltKey)) == layers,
-                "2436 low-chance teammate " + std::to_string(ally));
-        require(p.hp == (layers == 5 ? 508 : 481) && b.max_hp() == p.hp,
+        require(std::any_cast<int>(p.soulmark_storage.at(kWujiYaoltKey)) == 5,
+                "2436 fixed layers with teammate " + std::to_string(ally));
+        require(p.hp == 508 && b.max_hp() == p.hp,
                 "2436 current and maximum HP " + std::to_string(ally));
+        require(p.numericalProperties[Stat::DEFENSE] == 323 &&
+                p.numericalProperties[Stat::SPECIAL_DEFENSE] == 323 &&
+                p.numericalProperties[Stat::SPEED] == 353,
+                "2436 defense and speed " + std::to_string(ally));
     }
     for (int slot : {0, 1}) {
         Trial b(pool, slot ? neutral_id : 4800, neutral_id, slot ? 4800 : neutral_id);
@@ -1325,6 +1390,48 @@ void equip(Trial& b, int move, int slot = 0, int side = 0, int isolate = 0) {
         found |= !nodes.empty();
     }
     require(found, "isolated term absent: " + std::to_string(isolate));
+}
+
+// SeerAPI effect_param 9: 0 = opponent, 1 = caster. The two attacks
+// with 602 have different subjects. Do not infer a use from a locked choice.
+void flame_response(const Roster& pool, bool status, bool purge = false) {
+    Trial b(pool,neutral_id);
+    b.large_target();
+    equip(b,38707,0,0,status ? 607 : 602);
+    b.turn(0);
+    if (purge) require(break_round_effects(&b.c,0)==BreakResult::SUCCESS,"window not purgeable");
+    b.turn(pass,status ? 1 : 0);
+    const int amount = purge ? 0 : 1;
+    require(b.c.ability_levels[0][1] == (status ? amount : 0) &&
+            b.c.ability_levels[0][4] == (status ? amount : 0), "607 boost on opponent attribute");
+    require(b.c.ability_levels[1][3] == (status ? 0 : -amount) &&
+            b.c.ability_levels[1][4] == (status ? 2 : -amount), "602 drop on opponent attack");
+    b.turn();
+    b.turn(pass,status ? 1 : 0);
+    require(b.c.ability_levels[0][1] == (status ? amount : 0) &&
+            b.c.ability_levels[1][3] == (status ? 0 : -amount), "expired watcher fired");
+}
+
+void flame_departure(const Roster& pool) {
+    Trial b(pool,neutral_id,neutral_id,3056);
+    b.large_target();
+    equip(b,38707,0,0,607);
+    b.turn(0);
+    b.turn(swap_to(1),1);
+    require(b.c.ability_levels[0][1]==0 && b.c.ability_levels[0][4]==0,
+            "newcomer inherited 607");
+}
+
+void own_attack_window(const Roster& pool) {
+    Trial b(pool,neutral_id);
+    b.large_target();
+    equip(b,28407,1,0,602);
+    b.turn(1);
+    b.turn(pass,0);
+    require(b.c.ability_levels[1][3]==0,"28407 watched enemy");
+    b.turn(0);
+    require(b.c.ability_levels[1][3]==-1 && b.c.ability_levels[1][4]==-1,
+            "28407 failed to react to own attack");
 }
 
 // 005/061. Explicit immunity, reduction to zero and full absorption can
@@ -1791,6 +1898,28 @@ void winter(const Roster& pool) {
     require(snow(d) == 120 + 118 - 50, "484 cost");
 }
 
+void single_blade(const Roster& pool) {
+    // Isolate each passive on a plain bar, without 2424 adding +50 to both.
+    for (int move : {37429, 28764}) {
+        const auto change = [move](ElfPet& p) {
+            const std::array<int, 5> plain{10008, move, 20016, 10039, 20085};
+            for (int i=0; i<5; ++i) p.skills[i]=Skills(plain[i]);
+            p.skills[0].must_hit=true;
+        };
+        Trial fire(pool, 4657, neutral_id, neutral_id, 991, change);
+        fire.large_target();
+        fire.pet().shield_bank_.add(0, 300, 777, 0);
+        require(fire.pet().skills[1].pp==0, "carried blade cannot be cast");
+        fire.turn(0);
+        require(fire.boosts[0] == (move == 37429 ? 50 : 0), "single fire blade " + std::to_string(move));
+        Trial ice(pool, 4657, neutral_id, neutral_id, 991, change);
+        ice.pet().hood_bank_.add(0, 300, 777, 0);
+        ice.pet(1).skills[0].must_hit=true;
+        ice.turn(pass, 0);
+        require(ice.drops[0] == (move == 28764 ? 50 : 0), "single ice blade " + std::to_string(move));
+    }
+}
+
 void blades(const Roster& pool) {
     for (int both : {0, 1}) {
         auto change = [both](ElfPet& p) {
@@ -1853,6 +1982,109 @@ Trial::Arrange historical(int eid) {
         for (int i = 0; i < 5; ++i) p.skills[i] = Skills(plain[i]);
         p.skills[0].must_hit = true;
     };
+}
+
+void jasmine_selection(const Roster& pool) {
+    Trial b(pool, 3613, neutral_id, neutral_id, 43, historical(1191));
+    b.large_target(0, 4000);
+    std::vector<std::array<bool,2>> seen;
+    b.c.event_center_.register_watcher(EventType::EVENT_SKILL_USED, 0, 0, 0, false,
+        [&seen](BattleContext* c, const BattleEvent& e) {
+            if (e.actor == 1) seen.push_back({
+                c->is_immune(0, ImmunityType::ANOMALY, State::BATTLE_FIRST_SKILL_EFFECT, 7),
+                c->is_immune(0, ImmunityType::STAT_DROP, State::BATTLE_FIRST_SKILL_EFFECT)});
+        },WatcherScope::TEAM);
+    b.turn(pass, 1);
+    b.turn(pass, 0);
+    require(seen == std::vector<std::array<bool,2>>{{true,true},{false,false}},
+            "1191 needs both immunities only on an attribute selection");
+    require(std::ranges::count_if(b.pet(1).skills,[](const auto& s) {return s.id>0 && s.pp==0;})==1,
+            "1191 only erases one usable bar on attack selection");
+}
+
+void jasmine_handoff(const Roster& pool) {
+    Trial b(pool, 3613, neutral_id, neutral_id, 43, historical(1191));
+    const int hp = b.c.seerRobot[0].elfPets[1].hp;
+    b.pet().hp=1;
+    b.turn(pass, 0);
+    b.replace();
+    require(b.pet().shield_bank_.total()==500 && b.pet().hood_bank_.total()==500,
+            "1191 successor needs both shields");
+    require(b.max_hp()==hp && b.hp()==hp, "1191 borrowed upgraded maximum HP");
+    require(apply_anomaly(&b.c,0,7,2,1)==ApplyAnomalyResult::TARGET_IMMUNE &&
+            apply_anomaly(&b.c,0,7,2,1)==ApplyAnomalyResult::SUCCESS,
+            "1191 successor needs exactly one immunity charge");
+    Trial swapped(pool, 3613, neutral_id, neutral_id, 43, historical(1191));
+    swapped.turn(swap_to(1));
+    require(swapped.pet().shield_bank_.empty() && swapped.pet().hood_bank_.empty(),
+            "1191 must not grant protection on voluntary switch");
+}
+
+void old_sand_repeat(const Roster& pool) {
+    Trial b(pool, 4354, neutral_id, neutral_id, 37, historical(1938));
+    b.turn(1,1);
+    require(!b.c.is_immune(0,ImmunityType::ANOMALY,State::BATTLE_FIRST_SKILL_EFFECT,7),
+            "1938 first use has no previous type");
+    b.turn(1,2);
+    require(apply_anomaly(&b.c,0,7,2,1)==ApplyAnomalyResult::TARGET_IMMUNE &&
+            apply_anomaly(&b.c,0,7,2,1)==ApplyAnomalyResult::SUCCESS,
+            "1938 repeated type must grant one immunity");
+}
+
+void old_sand_low(const Roster& pool) {
+    Trial b(pool, 4354, neutral_id, neutral_id, 37, historical(1938));
+    b.large_target(0,4000);
+    b.pet().hp=2000;
+    b.turn(1,1);
+    b.pet().hp=1999;
+    b.turn(1,1);
+    require(b.pet_priorities[0]==0, "1938 half is not below half");
+    b.pet().hp=4000;
+    b.turn(1,1);
+    require(b.pet_priorities[0]==2, "1938 low grants priority on the following round");
+    b.turn(1,1);
+    require(b.pet_priorities[0]==0, "1938 priority expired");
+}
+
+void old_sand_purge(const Roster& pool) {
+    for (bool low : {false,true}) {
+        Trial b(pool, 4354, neutral_id, neutral_id, 37, historical(1938));
+        b.large_target(0, 6000);
+        b.turn(1,1);
+        b.pet().hp=low ? 1000 : 6000;
+        equip(b,38707,0,1,602);
+        b.turn(1,0);
+        require(b.c.has_round_effects(1)!=low, "1938 changed type only purges below half");
+    }
+    Trial left(pool,4354,neutral_id,neutral_id,37,historical(1938));
+    left.turn(1,1);
+    left.turn(swap_to(1));
+    left.turn(swap_to(0));
+    left.turn(1,1);
+    require(apply_anomaly(&left.c,0,7,2,1)==ApplyAnomalyResult::SUCCESS,
+            "1938 previous visit cannot supply a matching type");
+}
+
+void old_sand_dust(const Roster& pool) {
+    for (bool attack : {true,false}) {
+        Trial b(pool, 4354, neutral_id, neutral_id, 37, historical(1938));
+        b.large_target(0,4000);
+        b.large_target(1,4000);
+        b.turn(1,0);
+        b.turn(1,1);
+        b.pet().skills[3].pp=1;
+        b.turn(attack?0:1,1);
+        // 10008 电光火石 already contributes +1. Check the extra point independently.
+        require(b.pet_priorities[0]==(attack?2:0) && b.boosts[0]==(attack?80:0) &&
+                b.pet().skills[3].pp==(attack?3:1),
+                "1938 next attack needs priority, 80% damage and two PP: " +
+                std::to_string(attack) + " priority " + std::to_string(b.pet_priorities[0]) +
+                " boost " + std::to_string(b.boosts[0]) + " pp " + std::to_string(b.pet().skills[3].pp) +
+                " round " + std::to_string(b.c.roundCount));
+        b.turn(0,1);
+        require(b.pet_priorities[0]==1 && b.boosts[0]==0 && b.pet().skills[3].pp==(attack?3:1),
+                "1938 dust must expire even without attacking");
+    }
 }
 
 void old_oscar(const Roster& pool) {
@@ -2616,6 +2848,23 @@ void fire_restore(const Roster& pool) {
     require(b.count(EventType::EVENT_ANOMALY_APPLIED, 1, 2) == 1, "2062 burn attack user");
 }
 
+// 2584 creates a passive off-stage source, not a seventh selectable slot.
+// Use divisible HP to avoid deciding a pending independent rounding issue.
+void extra_star(const Roster& pool, int blocked) {
+    Trial b(pool,4950);
+    b.large_target(0,800);
+    b.pet().hp=300;
+    b.c.extra_spirits[0].push_back({88,blocked==4 ? ExtraSpiritState::VANISHED :
+                                  ExtraSpiritState::ALIVE,2584,0,0});
+    if (blocked==1) b.c.block_offstage_to_onstage=true;
+    if (blocked==2) b.c.plugin_storage[kGaiaShield2574Key]=b.c.roundCount+1;
+    if (blocked==3) shenliu::complete(&b.c,1,1);
+    equip(b,10008);
+    b.turn(0);
+    require(b.hp()==(blocked ? 300 : 500), "2584 offstage recovery got "+std::to_string(b.hp()));
+    require(b.c.settlement_alive_count(0)==6, "2584 counted toward settlement");
+}
+
 void extra_skeleton(const Roster& pool) {
     Trial b(pool, 3847);
     auto shells = [&]() {
@@ -3290,6 +3539,8 @@ int main(int argc, char** argv) {
         test("2553 opening", xuan_panel);
         test("team equipment", outfit_panels);
         test("2552 handoff", group_timing);
+        for(int mode=0;mode<=4;++mode)
+            test(("2584 extra star "+std::to_string(mode)).c_str(), [=](const Roster& p){extra_star(p,mode);});
         test("2552 attribute", group_attribute);
         test("447 miss", missed_dawn);
         test("476 slots", light_resistance);
@@ -3301,6 +3552,8 @@ int main(int argc, char** argv) {
         test("pink rounding", pink_rounding);
         test("365 silver", silver_moves);
         test("446 cloud", cloud_moves);
+        test("explicit zero critical rate", zero_critical);
+        test("1097 star blindness", wrath_blind);
         test("447 dawn", star_moves);
         test("462 wings", wing_moves);
         test("4258 opening", reserve_drones);
@@ -3310,12 +3563,19 @@ int main(int argc, char** argv) {
         test("1400", dispel);
         test("2424 + 484", winter);
         test("2254 + 2190", blades);
+        test("2190 single blades", single_blade);
         test("2260 + 2190", wuwei);
         test("137 + 621", stat_terms);
         test("1051 + 1518", hp_terms);
         test("1006", high_hit);
         test("1345", control_sacrifice);
         test("1546 + 1577", charge_combo);
+        test("historical 1191 selection", jasmine_selection);
+        test("historical 1191 successor", jasmine_handoff);
+        test("historical 1938 repeat", old_sand_repeat);
+        test("historical 1938 low", old_sand_low);
+        test("historical 1938 dust", old_sand_dust);
+        test("historical 1938 purge", old_sand_purge);
         test("historical 1024", old_oscar);
         test("historical 1207", old_knight);
         test("historical 1245", old_steed);
@@ -3445,6 +3705,11 @@ int main(int argc, char** argv) {
         test("wood prohibition", [](const Roster& r) { attach_ban(r, 4930); });
         test("priority without duel", priority_without_duel);
         test("922 last positive", light_last_positive);
+        test("38707 foe attack", [](const Roster& r) { flame_response(r,false); });
+        test("38707 foe attribute", [](const Roster& r) { flame_response(r,true); });
+        test("38707 purge", [](const Roster& r) { flame_response(r,true,true); });
+        test("38707 on leave", flame_departure);
+        test("28407 own attack", own_attack_window);
         test("Shenliu departure", shenliu_departure);
         test("Shenliu elements", shenliu_elements);
         test("Shenliu rites", shenliu_rites);

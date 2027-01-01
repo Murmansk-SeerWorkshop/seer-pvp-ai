@@ -2298,7 +2298,8 @@ void BattleFsm::handle_BattleFirstMoveRight(BattleContext* battleContext) {
             // log("Preemptive right determined by default: Host Robot 1 wins.");
             // 现在改为随机决定先手权，增加不确定性
             const ChanceOption seats[] = {{1, 1}, {0, 1}};
-            const int first = battleContext->choose_legacy_slot(seats,
+            const int first = battleContext->astra_host_tie ? battleContext->host_side :
+                battleContext->choose_legacy_slot(seats,
                 engine_chance(EngineChanceRule::SpeedTie, 0, -1, -1), ChanceSingleton::ConsumeDraw);
             pr = first == 0 ? PreemptiveRight::SEER_ROBOT_1 : PreemptiveRight::SEER_ROBOT_2;
             log(pr == PreemptiveRight::SEER_ROBOT_1 ? "Preemptive right determined by tie-break: player0 wins."
@@ -2696,8 +2697,9 @@ void BattleFsm::handle_BattleRoundReductionAllRoundMinus(BattleContext* battleCo
     //    再回合扣减**」，且 cleanup_expired_effects 会先扫一遍规则表，放后面次第就反了。
     // ⚠️ 官方顺序（idx=429 时点表「①看挑战方机制：房主方先判定，挑战方后判定」）：
     //    按存活顺序逐方结算，两方都跑（异常是 per-side 的，不存在"只跑一方"）。
-    tick_abnormal_statuses(battleContext, battleContext->host_side);
-    tick_abnormal_statuses(battleContext, battleContext->challenger_side());
+    const int tick_first = battleContext->astra_end_first();
+    tick_abnormal_statuses(battleContext, tick_first);
+    tick_abnormal_statuses(battleContext, 1 - tick_first);
     // 回合型盔/威/封属每回合递减，到 0 注销（次数型不动）
     battleContext->rule_center_.tick_rounds(battleContext->roundCount);
     // 然后统一清理所有已过期的回合类效果

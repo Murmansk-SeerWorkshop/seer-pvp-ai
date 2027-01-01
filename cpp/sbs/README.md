@@ -1,6 +1,6 @@
 # AstraSeer C++ 离线对战引擎
 
-输入两支阵容和双方已经选好的动作，裁判返回体力、PP、出战位置、合法动作与胜负。命令行程序 `astra_sbs` 支持 242 只精灵的固定配招和六对六对局。它不连接游戏，不替玩家选招。日常使用 Python 文字模拟器或对局助手无需编译这个目录。
+输入两支阵容和双方已经选好的动作，裁判返回体力、PP、出战位置、合法动作与胜负。命令行程序 `astra_sbs` 同时服务于[文字模拟器](../../pvp/README.md#选择裁判)和固定六对六接口。支持 242 只精灵。它不连接游戏，不替玩家选招。单独使用 Python 验证器、查看 Python 旧档或对局助手读屏无需编译。
 
 神流（4982）的技能、魂印和远古超能系来自 [SeerAPI 增量表](../../data/roster/supplement.json)。固定数据库缺少这些行，裁判用[临时视图](engine/include/astra_shenliu_data.h)在本次连接中补入，磁盘数据库和原摘要不变。参见[逐项判定及待核分支](../../docs/shenliu.md)。
 
@@ -12,6 +12,7 @@
 | 伤害、恢复、标记 | [共用结算](engine/src/primitives/battle_primitives.cpp) |
 | 精灵创建、技能装配 | [精灵工厂](engine/src/entities/pet_factory.cpp) 与 [技能](engine/src/entities/skills.cpp) |
 | 扩展的招式与魂印 | [技能插件](engine/resources/moves_lib/) 与 [魂印插件](engine/resources/soul_lib/) |
+| 核对自选阵容、读取文字战报 | [文字协议](text.hpp) · [Python 适配](../../pvp/native.py) |
 | 检查双方动作、返回可复现状态 | [会话](session.hpp)、[阵容](roster.hpp)、[JSONL 入口](referee.cpp) |
 | 追查具体判定 | [机制用例](tests/mechanics.cpp)、[换人菜单](tests/menu.cpp)、[动作协议](tests/protocol.py) |
 
@@ -60,7 +61,20 @@ try {
 | 17235 压缩包 | `ad1e7856a246ca7b5dd41ba71866a5929855d7b00257ca0d888b19823f205cfb` |
 | [配套 SQLite](https://github.com/twangrbag/DeepSeer/blob/506749fd23a7d5f425b01c82121bbfb3a06aa192/training/ASSET_AUDIT.md) | `cc3d2cf48661290d38ca42eab1b36bbd53db10141f757cb29612c6560e2ff9b5` |
 | 242 只精灵的默认阵容目录 | `34333cf32c5a6470a42d0f8d4983a4be5a85805ad1da1654376ceabcd41a1c8f` |
+| 242 只精灵的可选魂印与普通、第五技能编号表 | `36f6e73d127829ecf1bb3e2ba05ed84af1fdd0e8cdaece36eb5b65aecd20bbef` |
 | 242 只精灵的全技能表 | `c30729fbd6a433363b9f0a946865efa0f5a5813796c7d3b128f47ee0621716c7` |
+
+### 让文字模拟器使用本次构建
+
+接入数据库并通过测试后，在仓库根目录执行下列命令。请从设置环境变量的同一个终端启动模拟器或桌面程序。
+
+```powershell
+$env:ASTRASEER_SBS_BUILD = (Resolve-Path -LiteralPath $build).ProviderPath
+python -B -m pvp --engine cpp --auto --limit 3 --trace --save opener.json
+python -B -m pvp --replay opener.json --trace
+```
+
+`ASTRASEER_SBS_BUILD` 是构建目录的绝对路径。源码版也查找仓库内 `build/sbs`，Windows 另外查找 `%LOCALAPPDATA%/AstraSeer/engines/arena-r17`。请保留原目录及其数据库、动态库、插件、图鉴与 `choices.json`。路径在编译时配对，单独复制可执行文件不足以运行。Windows 看板没有内置第三方数据库。多个版本应分目录构建，旧记录可通过环境变量切回原版。目录名中的 r17 仅标识本机安装位置，Python 规则版本仍为 16。
 
 ## 运行一回合
 
@@ -79,6 +93,7 @@ try {
 | 请求或字段 | 约定 |
 | --- | --- |
 | `info`、`catalog` | 只传 `op`。前者返回协议版本，后者列出可用 ID 与未通过装配的原因 |
+| `text` | 文字模拟开局，每队 1 至 6 只。另传 `host`、`tie_break` 和 `turn_end_order`。详见下文 |
 | `reset` | 两边各六个不同 ID，第一格首发。登场效果可能在第一个菜单前改变出战位置，例如混元天尊的驱逐。种子取 0 到 4294967295 的整数，回合上限为 1 到 50 |
 | `reset.equipment` | 可省略。按左右顺序给出两组 [SeerAPI 套装和称号编号](../../pvp/README.md#整队套装与称号)。例如 `[{"suit":447,"title":494},{}]` 仅左队开启。每次 reset 独立配置。 |
 | `reset.inventory` | 可省略。按左右顺序给出两个对象，键为药剂 ID，值为非负整数，缺省数量为 0。启用后每次返回双方四种药剂的剩余数量。下次 `reset` 省略此项即关闭用药并省略返回字段 `inventory` |
@@ -102,6 +117,19 @@ try {
 
 输出供离线裁判复核，包含双方完整体力与动作菜单。固定面板未装配实战刻印和额外抗性，无法直接代替实机读数。默认 242 只均属本接口的试验范围。Python 的标准 24 只模式仍单独保留。
 
+### 文字入口
+
+每局先提交一次 `text`。同一裁判进程继续接收 `step`，每行一个 JSON 对象。原 `reset` 输入输出不变。示例中左方只指定基础面板，右方采用图鉴默认值。
+
+```json
+{"op":"text","teams":[[{"id":4950,"stats":[452,339,315,322,360,1040]}],[4422]],"seed":7,"limit":50,"host":0,"tie_break":"random","turn_end_order":"host"}
+```
+
+- `host` 取 0 或 1。`tie_break` 可选 `host`、`random`，`turn_end_order` 可选 `host`、`initiative`。回合上限 1 至 1000，正式对照用 50。
+- 队员可填编号，或含 `id` 的对象。`stats` 按攻击、特攻、防御、特防、速度、体力给出六个正整数，须在套装和魂印生效之前计算。`moves` 按四个普通技能和一个第五传入，幻影蝶只传前四项。`soul` 是魂印图标 ID。裁判核对所属精灵、技能栏及特殊形态。
+- `trait` 接收一项特性的具体星级编号。`resist` 包含 `damage`（暴击、固定、百分比）、`control`、`weak` 两组抗性槽。后两项各为最多三对 `[异常ID,百分数]`，填最终显示的百分数。`equipment`、`inventory` 同上。`standby` 可传两侧各不超过 6 个未出战编号，仅用于待命队员相关条件。
+- 返回的 `text.revision` 来自本版裁判源码摘要，`text.tape` 是有事件或状态变化的阶段记录。`text.members` 只含实际队员。`text.sealed` 仅标明是否已锁招，不包含锁定动作。文字存档另含双方选择和完整快照，仅适合离线核对。
+
 ### 单方阵亡时的两次输入
 
 1. `phase=replace` 时，阵亡方选择替补。存活方同时锁定下一行动，可选技能、换人或药剂以自己的菜单为准。即使只有一只替补，也要同时提交。此时不扣 PP 或库存。单方补位不能指定 `switch_first`。
@@ -113,9 +141,11 @@ try {
 
 幻影蝶（2724）的[魂印 128](https://api.seerapi.com/v1/soulmark/128)使用效果号 349。首次登场前两回合免疫异常，受到致命伤害时保留 1 点体力，主动自爆仍会退场。补位从可行动的首回合计时，换下再上不重置。处于后排时不会触发同号词条的支援回血。该洛西斯双魔盾触发疲惫时，未注明的持续时间仍待实战核实。
 
-未接入数据库时，CTest 仅运行来源与展示测试，对战测试标记为禁用。接入后还会验证换人菜单、187 个结算场景、JSONL 错误恢复及 484 次双侧首发下的 2,414 个合法首回合技能。回归只反映固定版本的行为。可结合[机制实测资料](../../docs/MECHANICS_REFERENCES.md)对照判定依据。与 Python 规则 15 的[复查结果](../../docs/MECHANICS_REFERENCES.md#规则-15-的改动和对照结果)包含连击、禁止附加、致死响应、零血主动回复、汲取、粉伤判定、萨特锁伤与神流下场等场景。已选技能随后被清空 PP 的处理、萨特回 PP 和扣次的顺序仍有差异。发现与客户端不一致的地方，请附双方配置、技能 ID、实际先后手、前后体力、护罩和录像时间点。
+[规则 16](../../docs/SETTLEMENT.md)中，无极圣武的英雄之耀固定为五层。此模拟约定只改变开局层数的来源，首发与后排共用一次性加成。旧局复现须使用录制时的 C++ 版本和数据。
 
-可选的全技能核对需要本地 [SeerAPI 数据快照](https://github.com/SeerAPI/api-data/tree/4c7b35c49228fe433658b2287ccb80e8ae56ad65)。在已接入数据库的配置命令中追加 `-DSEERAPI=<快照根目录>` 后重新构建，运行 `ctest --test-dir $build -R learnset -V`。默认图鉴取自本仓库，额外快照仅供此项测试。原快照之外的神流数据由仓库补充。6,078 个技能和魂印组合中，3 个在该条件下无法施放，另有 2 个零命中组合。部分跨代组合仅用于触发检查。能执行不代表所有效果符合正式服。
+未接入数据库时，CTest 仅运行来源与展示测试，对战测试标记为禁用。接入后还会验证换人菜单、206 个结算场景、文字接口的 242 场单挑与 242 场六对六、JSONL 错误恢复及 484 次双侧首发下的 2,414 个合法首回合技能。回归只反映固定版本的行为。可结合[机制实测资料](../../docs/MECHANICS_REFERENCES.md)对照判定依据。与 Python 规则 15 的[复查结果](../../docs/MECHANICS_REFERENCES.md#规则-15-的改动和对照结果)包含连击、禁止附加、致死响应、零血主动回复、汲取、粉伤判定、萨特锁伤与神流下场等场景。已选技能随后被清空 PP 的处理、萨特回 PP 和扣次的顺序仍有差异。发现与客户端不一致的地方，请附双方配置、技能 ID、实际先后手、前后体力、护罩和录像时间点。
+
+可选的全技能核对需要本地 [SeerAPI 数据快照](https://github.com/SeerAPI/api-data/tree/4c7b35c49228fe433658b2287ccb80e8ae56ad65)。在已接入数据库的配置命令中追加 `-DSEERAPI=<快照根目录>` 后重新构建，运行 `ctest --test-dir $build -R learnset -V`。默认图鉴取自本仓库，额外快照仅供此项测试。原快照之外的神流数据由仓库补充。逐项比对 4,758 组精灵与技能的威力、效果号、实参，以及 302 组精灵与魂印。6,078 种交叉组合中有 6,075 种可施放、6,073 种命中。3711 的旧魂印 987 下 38319 无 PP，4657 的 28764、37429 仅携带生效。4364 的 35847 在两枚魂印下均为零命中，另测无效补偿和必中分支。部分跨代组合仅用于触发检查。能执行不代表所有效果符合正式服。
 
 目前优先核对超维·瑞泽低体力目标的反向扣血、龙琰变系与附伤顺序、缔笙施放当次的附伤。请把实测和模拟结果分开记录。
 

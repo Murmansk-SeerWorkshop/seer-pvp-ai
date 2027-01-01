@@ -492,8 +492,9 @@ bool Skills::loadSkills() {
 
 
     // 本字段存**百分比**（与 ws.crit_rate_mod 的乘算口径一致，效果可直接改 mod 缩放它）。
-    critical_strike_rate = static_cast<float>(
-        record->crit_rate == 0 && type != SkillType::Attribute ? 1 : record->crit_rate) * 100.0f / 16.0f;
+    // SeerAPI distinguishes attack moves with zero base critical chance from
+    // ordinary ones (1/16). An independent guarantee can still force a crit.
+    critical_strike_rate = static_cast<float>(record->crit_rate) * 100.0f / 16.0f;
     element[0] = record->type_id;
     element[1] = 0;
     rawEffectRecords = record->effects;

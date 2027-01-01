@@ -3,10 +3,29 @@
 #include <nlohmann/json.hpp>
 
 namespace astra {
+using Json = nlohmann::json;
+
+inline void fields(const Json& object, std::initializer_list<const char*> names,
+                   std::initializer_list<const char*> optional = {}) {
+    const auto extras = std::count_if(optional.begin(), optional.end(),
+                                      [&](auto name) { return object.contains(name); });
+    require(object.is_object() && object.size() == names.size() + extras, "unexpected fields");
+    for (auto name : names) require(object.contains(name), "missing field");
+}
+
+inline unsigned number(const Json& value, unsigned lo, unsigned hi) {
+    require(value.is_number_integer() && value >= 0, "expected nonnegative integer");
+    auto n = value.get<std::uint64_t>();
+    require(n >= lo && n <= hi, "number out of range");
+    return static_cast<unsigned>(n);
+}
+
 class Roster {
-    using Json = nlohmann::json;
-    std::map<int, ElfPet> pets_;
-    std::map<std::string, std::string> rejected_;
+    // Worker processes are single-threaded. Verify the whole manifest at
+    // startup, but assemble and validate each template only on first use.
+    Registries plugins_;
+    std::map<int, Json> rows_;
+    mutable std::map<int, ElfPet> pets_;
 
     static ElfPet assemble(const Json& row, const Registries& plugins) {
         BattlePetMessage msg{};
@@ -52,8 +71,7 @@ class Roster {
 
     SeerRobot team(const Lineup& ids) const {
         require(std::set<int>(ids.begin(), ids.end()).size() == ids.size(), "duplicate pet");
-        for (int id : ids) require(pets_.contains(id), "pet outside verified catalog");
-        const auto pet = [&](int slot) -> const ElfPet& { return pets_.at(ids[slot]); };
+        const auto pet = [&](int slot) -> const ElfPet& { return at(ids[slot]); };
         return SeerRobot({pet(0), pet(1), pet(2), pet(3), pet(4), pet(5)});
     }
 
@@ -63,23 +81,29 @@ public:
         const auto rows = Json::parse(pinned_input(input, 140688,
             "34333cf32c5a6470a42d0f8d4983a4be5a85805ad1da1654376ceabcd41a1c8f"));
         require(rows.is_array() && rows.size() == 242, "unexpected catalog");
-        const Registries plugins;
-        for (const auto& row : rows) {
-            const int id = row.at("id").get<int>();
-            try {
-                pets_.emplace(id, assemble(row, plugins));
-            } catch (const std::exception& e) {
-                rejected_[std::to_string(id)] = e.what();
-            }
-        }
-        require(pets_.size() + rejected_.size() == rows.size() && pets_.size() >= 6,
-                "incomplete catalog inspection");
+        for (const auto& row : rows)
+            require(rows_.emplace(row.at("id").get<int>(), row).second, "duplicate catalog id");
+    }
+
+    const ElfPet& at(int uid) const {
+        require(rows_.contains(uid), "pet outside verified catalog");
+        if (const auto found = pets_.find(uid); found != pets_.end()) return found->second;
+        return pets_.emplace(uid, assemble(rows_.at(uid), plugins_)).first->second;
     }
 
     Json report() const {
         std::vector<int> eligible;
-        for (const auto& [uid, pet] : pets_) eligible.push_back(uid);
-        return {{"ok", true}, {"eligible", eligible}, {"reasons", rejected_}};
+        std::map<std::string,std::string> rejected;
+        for (const auto& [uid, row] : rows_) {
+            try {
+                at(uid);
+                eligible.push_back(uid);
+            } catch (const std::exception& e) {
+                rejected[std::to_string(uid)] = e.what();
+            }
+        }
+        require(eligible.size() >= 6, "incomplete catalog inspection");
+        return {{"ok", true}, {"eligible", eligible}, {"reasons", rejected}};
     }
 
     Teams build_teams(const std::array<Lineup, 2>& sides) const {

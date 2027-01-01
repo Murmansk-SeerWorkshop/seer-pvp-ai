@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 #pragma once
 #include "add05_rules.h"
 #include "add16_orders.h"
@@ -74,7 +75,8 @@ inline void wrath(C c,int s){
         stage(c,s,reduce)=2;
         break;
     case 30380:{
-        auto r=g_core->apply_anomaly_checked(c,t,20,random_anomaly_duration(),s,50,ChanceSource::Skill);
+        // 亘古圣辰诀二段仅忽略异常抗性，保留异常免疫及 50% 触发判定（答 58、82）。
+        auto r=g_core->apply_anomaly_no_resist(c,t,20,random_anomaly_duration(),s,50,ChanceSource::Skill);
         if(r!=ApplyAnomalyResult::SUCCESS&&r!=ApplyAnomalyResult::REPLACED_EXISTING&&r!=ApplyAnomalyResult::DURATION_EXTENDED)
             foe_bound::in_rounds(c,s,1097,SealKind::SEAL_ATTRIBUTE,2,true);
         break;

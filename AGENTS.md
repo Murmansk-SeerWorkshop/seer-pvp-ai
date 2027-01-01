@@ -2,7 +2,7 @@
 
 ## 先确认窗口
 
-每次开始任务先运行 `git rev-parse --show-toplevel`、`git status -sb` 和 `git branch --show-current`。各工作树都有整套代码，按当前分支选择职责。开始修改前先读本行的说明和最新日志，遵循用户本次指定的范围。
+每次开始任务先运行 `git rev-parse --show-toplevel`、`git status -sb` 和 `git branch --show-current`。各工作树都有整套代码，按当前分支选择职责。再读[公开项目上下文](docs/CONTEXT.md)、下表对应说明和本模块最新日志，遵循用户本次指定的范围。过往交接中的任务不自动续做。
 
 | 分支 | 窗口 | 必读说明 | 本窗口唯一维护的日志 |
 | --- | --- | --- | --- |

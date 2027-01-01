@@ -59,7 +59,11 @@ def _who(target):
 
 
 def details(trace):
-    """Compact battle log. JSON retains rolls, formula inputs and every hook."""
+    """Render only the event and state detail supplied by the active judge."""
+    if 'native' in trace:
+        from .native_report import details as native_details
+        yield from native_details(trace)
+        return
     for e in trace['events']:
         stages = '  '.join(f'{label} {e[key]}' for key, label in
                            [('shield','盾'), ('cover','罩'), ('shared','辛')] if e[key])

@@ -1,3 +1,4 @@
+// Modified by AstraSeer for offline PvP. See cpp/sbs/NOTICE.txt.
 // Modified by twangrbag for DeepSee R Training (2026).
 #include <utils/sbs_rand.h>
 #ifndef BATTLE_PRIMITIVES_H
@@ -101,6 +102,11 @@ ApplyAnomalyResult apply_anomaly(BattleContext* ctx,
                                  int actor = -1,
                                  int chance_pct = -1,
                                  ChanceSource source = ChanceSource::Skill);
+
+// 现代施加，仅跳过抗性。保留概率、免疫、弹控和转化的正常判定。
+ApplyAnomalyResult apply_anomaly_no_resist(BattleContext* ctx, int target, int anomaly_id,
+                                           int duration_rounds, int actor, int chance_pct,
+                                           ChanceSource source);
 
 /**
  * apply_anomaly_ancient - **古早异常施加原语**（AnomalyChannel::Ancient，主动毒）。

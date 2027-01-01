@@ -9,6 +9,7 @@ CORE_TESTS = (
     "tests.pvp.test_pvp_kits",
     "tests.pvp.test_pvp_shared",
     "tests.pvp.test_pvp_play",
+    "tests.pvp.test_text_session",
     "tests.pvp.test_pvp_field",
     "tests.pvp.test_shared_timing",
     "tests.pvp.test_vanishing",
@@ -19,6 +20,9 @@ CORE_TESTS = (
     "tests.pvp.test_pvp_timing",
     "tests.pvp.test_pvp_engine_glossary",
     "tests.pvp.test_team_equipment",
+    "tests.pvp.test_bag_setup",
+    "tests.pvp.test_bag_catalog",
+    "tests.pvp.test_bag_build",
     "tests.pvp.test_pvp_engine_hooks",
     "tests.pvp.test_pvp_engine_momo",
     "tests.pvp.test_pvp_engine_shields",
@@ -199,6 +203,9 @@ DESKTOP_TESTS = (
     "tests.pvp.test_draft_panel",
     "tests.liveboard.test_fastocr",
     "tests.liveboard.test_desktop",
+    "tests.liveboard.test_bag_arena",
+    "tests.liveboard.test_bag_editor",
+    "tests.liveboard.test_bag_store",
 )
 
 # Only run these checks from a source checkout.

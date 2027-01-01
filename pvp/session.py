@@ -31,6 +31,8 @@ def lineup(value, *, experimental=False):
 
 
 def summary(u):
+    if hasattr(u, 'summary'):
+        return u.summary()
     parts = [f'{u.name}  {u.hp}/{u.maxhp}']
     if u.lead:
         parts.append(f'{u.lead}主位')
@@ -62,6 +64,8 @@ def summary(u):
 
 
 def describe(b, side, action):
+    if getattr(b, 'backend', None) == 'cpp':
+        return b.describe(side, action)
     if action in items.COMMANDS:
         return items.describe(b, side, action)
     if action == 'wait':

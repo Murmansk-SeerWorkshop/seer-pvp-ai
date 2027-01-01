@@ -1342,21 +1342,25 @@ static bool is_action_flow_state(State state) {
 void BattleContext::execute_registered_actions(int robotId, State state) {
     // 时点一览438–443。通用回合末先跑完两方，再按房主顺序结算坦普瑞/1294。
     // 这个时点不属于出手流程或被击败时点，非出招方也须结算。
+    const bool end_bucket = state == State::BATTLE_OLD_ROUND_END_1 ||
+        state == State::BATTLE_ROUND_REDUCTION_ALL_ROUND_MINUS ||
+        state == State::BATTLE_ROUND_REDUCTION_NEW_ROUND_END || state == State::BATTLE_OLD_ROUND_END_2;
+    const int first = end_bucket ? astra_end_first() : host_side;
     if (robotId == -1 && state == State::BATTLE_OLD_ROUND_END_1) {
-        for (int side : {host_side, challenger_side()}) {
+        for (int side : {first, 1-first}) {
             soul_mark_effects.execute_at(state, side, this);
             suit_effects.execute_at(state, side, this);
             skill_heal::Scope skill_source(this, side);
             skills_effects.execute_at(state, side, this);
         }
-        for (int side : {host_side, challenger_side()})
+        for (int side : {first, 1-first})
             passive_effects.execute_at(state, side, this);
         return;
     }
     if (robotId == -1) {
         // 时点一览 §2、§3、§7 挑战方机制：房主方先判定，挑战方后判定。
-        execute_registered_actions(host_side, state);
-        execute_registered_actions(challenger_side(), state);
+        execute_registered_actions(first, state);
+        execute_registered_actions(1-first, state);
         return;
     }
 

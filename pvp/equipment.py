@@ -1,6 +1,6 @@
 """Team-wide PvP equipment. IDs and bonuses use SeerAPI 4c7b35c4.
 
-The panel supplied to a side with equipment excludes the title and suit.
+A team panel excludes its title, suit and optional flat eye accessory.
 Percentages are applied after flat bonuses, before any soul or field hook.
 """
 STATS = ('atk', 'spa', 'def', 'spd', 'spe', 'hp')
@@ -32,20 +32,38 @@ def normalize(equipment):
         raise ValueError('equipment 需要双方各一组套装和称号。')
     result = []
     for row in equipment:
-        if not isinstance(row, dict) or row.keys() - {'suit', 'title'}:
-            raise ValueError('每方装备只接受 suit、title。')
+        if not isinstance(row, dict) or row.keys() - {'suit', 'title', 'eye'}:
+            raise ValueError('每方装备只接受 suit、title 和 eye。')
         side = {}
         for key, accepted in (('suit', SUITS), ('title', TITLES)):
             value = row.get(key, 0)
             if type(value) is not int or (value and value not in accepted):
                 raise ValueError(f'尚不支持的 {key} 编号。')
             side[key] = value
+        eye = row.get('eye', 0)
+        if type(eye) is not int:
+            raise ValueError('目镜需要整数编号。')
+        if eye:
+            eye_stats(eye, side['suit'])
+            side['eye'] = eye  # Omit zero to preserve every pre-backpack replay.
         result.append(side)
     return result
 
 
-def panel(base, suit, title):
+def eye_stats(eye, suit):
+    from .bag_catalog import eyes
+    if type(eye) is not int or eye not in eyes():
+        raise ValueError('尚不支持的目镜编号。')
+    if suit == 387:
+        raise ValueError('腐蚀者面具已占用目镜位置，请先卸下独立目镜。')
+    return eyes()[eye]['stats']
+
+
+def panel(base, suit, title, eye=0):
     out = dict(base)
+    if eye:
+        for stat, amount in eye_stats(eye, suit).items():
+            out[stat] += amount
     for changes in (TITLES.get(title), SUITS.get(suit)):
         if changes:
             for stat, amount in zip(STATS, changes):

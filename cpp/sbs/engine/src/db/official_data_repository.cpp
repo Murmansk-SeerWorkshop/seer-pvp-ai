@@ -1236,13 +1236,20 @@ std::vector<SoulMarkDisplayRecord> OfficialDataRepository::load_soul_mark_displa
     Statement stmt(
         db_,
         "SELECT id, pet_id, effect_id, COALESCE(kind, '[]'), COALESCE(args, ''), "
-        "COALESCE(tips, ''), COALESCE(come, '') FROM effect_icon"
+        "COALESCE(tips, ''), COALESCE(come, '') FROM effect_icon "
+        "WHERE instr(pet_id, CAST(?1 AS TEXT)) > 0"
     );
     if (!stmt) {
         last_error_ = sqlite3_errmsg(db_);
         return rows;
     }
 
+    // Filter impossible rows in SQLite before parsing JSON. Keep the exact
+    // membership check below for multi-owner icons and substring collisions.
+    if (sqlite3_bind_int(stmt.get(), 1, monster_id) != SQLITE_OK) {
+        last_error_ = sqlite3_errmsg(db_);
+        return rows;
+    }
     // pet_id 是 JSON 数组字符串（如 "[4911]"），必须解析后精确比对，
     // LIKE 匹配会把 14911 误认成 4911。多行（基础/强化/神谕版本）按 icon_id 升序返回。
     while (sqlite3_step(stmt.get()) == SQLITE_ROW) {

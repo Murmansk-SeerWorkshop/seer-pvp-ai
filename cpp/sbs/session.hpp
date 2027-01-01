@@ -1,7 +1,7 @@
 #pragma once
 
 #include <astra_gear.h>
-#include "roster.hpp"
+#include "text.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -20,21 +20,6 @@ namespace astra {
 
 using Json = nlohmann::json;
 using Action = BattleFsm::ActionType;
-
-inline void fields(const Json& object, std::initializer_list<const char*> names,
-                   std::initializer_list<const char*> optional = {}) {
-    const auto extras = std::count_if(optional.begin(), optional.end(),
-                                      [&](auto name) { return object.contains(name); });
-    require(object.is_object() && object.size() == names.size() + extras, "unexpected fields");
-    for (auto name : names) require(object.contains(name), "missing field");
-}
-
-inline unsigned number(const Json& value, unsigned lo, unsigned hi) {
-    require(value.is_number_integer() && value >= 0, "expected nonnegative integer");
-    auto n = value.get<std::uint64_t>();
-    require(n >= lo && n <= hi, "number out of range");
-    return static_cast<unsigned>(n);
-}
 
 inline std::array<Lineup, 2> parse_teams(const Json& groups) {
     std::array<Lineup, 2> ids{};
@@ -143,6 +128,7 @@ class Match {
     BattleContext ctx_;
     int limit_;
     bool capped_ = false;
+    bool text_ = false;
     server::BlindChoice<Decision> locked_;
 
     void run() {
@@ -156,8 +142,21 @@ class Match {
     }
 
 public:
-    Match(const Teams& teams, unsigned seed, int limit)
-        : ctx_(&callback_, teams.data(), true, seed), limit_(limit) {
+    Match(const Teams& teams, unsigned seed, int limit,
+          std::optional<text::Options> options = std::nullopt)
+        : ctx_(&callback_, teams.data(), true, seed), limit_(limit), text_(options.has_value()) {
+        if (options) {
+            ctx_.host_side = options->host;
+            ctx_.astra_host_tie = options->host_tie;
+            ctx_.astra_end_initiative = options->end_by_order;
+            ctx_.standby_initialized = options->has_standby;
+            for (int s:{0,1}) {
+                ctx_.standby_pet_ids[s] = options->unused[s];
+                ctx_.standby_is_spirit_king[s] = options->kings[s];
+                ctx_.standby_hp_consume_kit[s] = options->consumers[s];
+            }
+            ctx_.enable_tape(true);
+        }
         ctx_.effect_arg_fail_fast = true;
         ctx_.max_rounds = limit_;
         run();
@@ -171,6 +170,7 @@ public:
     }
 
     void submit(Joint pair, int first = -1) {
+        if (text_) ctx_.tape_.clear_delivered();
         locked_.prepare(pair, ctx_.currentState == State::CHOOSE_AFTER_DEATH, ctx_.on_stage,
             ctx_.getPet(0).hp > 0, ctx_.getPet(1).hp > 0,
             [&](int side, Decision d) {
@@ -227,6 +227,7 @@ public:
             {"alive", {left, right}}, {"winner", winner}
         };
         out["entry_targets"] = c.astra_entry_targets;
+        if (text_) out["text"] = text::snapshot(c, capped_);
         for (int side : {0, 1}) {
             const auto& team = c.seerRobot[side].elfPets;
             Json hp = Json::array(), max_hp = Json::array(), pp = Json::array();
@@ -239,6 +240,7 @@ public:
             out["max_hp"].push_back(std::move(max_hp));
             out["pp"].push_back(std::move(pp));
             const bool sealed = !done && locked_.held(side, c.on_stage[side], team[c.on_stage[side]].hp > 0);
+            if (text_) out["text"]["sealed"].push_back(sealed);
             out["legal"].push_back(sealed ? Json::array({Json{{"type", "wait"}, {"slot", 0}}})
                                          : menu(c, side));
             if (!c.seerRobot[side].medicines.empty()) {
@@ -269,14 +271,25 @@ public:
             fields(request, {"op"});
             return roster_.report();
         }
-        if (request.at("op") == "reset") {
-            fields(request, {"op", "teams", "seed", "limit"}, {"equipment", "inventory"});
+        const bool rich = request.at("op") == "text";
+        if (rich || request.at("op") == "reset") {
+            std::optional<text::Options> options;
+            if (rich) {
+                fields(request, {"op", "teams", "seed", "limit", "host", "tie_break",
+                                 "turn_end_order"}, {"equipment", "inventory", "standby"});
+                options = text::options(request);
+            } else {
+                fields(request, {"op", "teams", "seed", "limit"}, {"equipment", "inventory"});
+            }
             const auto seed = number(request.at("seed"), 0, UINT32_MAX);
-            const auto limit = number(request.at("limit"), 1, 50);
-            auto teams = roster_.build_teams(parse_teams(request.at("teams")));
+            const auto limit = number(request.at("limit"), 1, rich ? 1000 : 50);
+            auto teams = rich ? text::build(roster_, request.at("teams")) :
+                                roster_.build_teams(parse_teams(request.at("teams")));
+            if (options && request.contains("standby"))
+                text::standby(*options, roster_, teams, request.at("standby"));
             if (request.contains("equipment")) astra_gear::apply(teams, request.at("equipment"));
             if (request.contains("inventory")) apply_inventory(teams, request.at("inventory"));
-            auto fresh = std::make_unique<Match>(teams, seed, static_cast<int>(limit));
+            auto fresh = std::make_unique<Match>(teams, seed, static_cast<int>(limit), options);
             auto view = fresh->snapshot();
             legal_ = view.at("legal");
             battle_ = std::move(fresh);
